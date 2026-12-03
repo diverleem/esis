@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { User, Lock, AlertCircle, Loader2, Shield, Eye, EyeOff, Video } from "lucide-react";
+import { User, Lock, AlertCircle, Loader2, Shield, Eye, EyeOff } from "lucide-react";
 
 export default function LoginPage() {
     const router = useRouter();
@@ -32,7 +32,6 @@ export default function LoginPage() {
                 return;
             }
 
-            // Redirect ke dashboard
             router.replace("/");
         } catch {
             setErrorMsg("Gagal terhubung ke server. Silakan coba lagi nanti.");
@@ -41,92 +40,81 @@ export default function LoginPage() {
     };
 
     return (
-        <div className="min-h-screen w-full flex overflow-y-auto bg-slate-100 dark:bg-neutral-950 font-sans">
-            {/* Sisi Kiri: Branding VMS & Layanan Akademik Laboratorium */}
-            <div className="hidden lg:flex lg:w-1/2 relative bg-slate-900 text-white flex-col justify-between p-12 border-r border-slate-800">
-                {/* Background Pattern halus & bernuansa surveillance */}
-                <div className="absolute inset-0 bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40"></div>
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/80 to-transparent"></div>
-
-                {/* Header Kiri */}
-                <div className="relative z-10 flex items-center space-x-3">
-                    <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md">
+        <div className="min-h-dvh w-full flex bg-slate-50 dark:bg-neutral-950 font-sans">
+            {/* Sisi Kiri: Identitas Sistem (Desktop) */}
+            <div className="hidden lg:flex lg:w-1/2 bg-slate-900 text-white flex-col justify-between p-12 border-r border-slate-800">
+                <div className="flex items-center space-x-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-700 flex items-center justify-center text-white">
                         <Shield className="w-5 h-5" />
                     </div>
                     <div>
                         <h2 className="text-xl font-extrabold tracking-tight">E.S.I.S</h2>
-                        <p className="text-xs text-slate-400">Pusat Laboratorium Terpadu</p>
+                        <p className="text-xs text-slate-300">Pusat Laboratorium Terpadu</p>
                     </div>
                 </div>
 
-                {/* Tengah: Ringkasan Sistem */}
-                <div className="relative z-10 max-w-md space-y-4">
-                    <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-blue-900/60 border border-blue-700/60 text-blue-300 text-xs font-semibold">
-                        <Video className="w-3.5 h-3.5" />
-                        <span>Sistem Manajemen Video & KTR</span>
-                    </div>
+                <div className="max-w-md space-y-4">
                     <h1 className="text-3xl font-extrabold tracking-tight leading-tight text-white">
                         Pengawasan Kawasan Tanpa Rokok Laboratorium Kampus
                     </h1>
                     <p className="text-sm text-slate-300 leading-relaxed">
-                        Pemantauan CCTV live terintegrasi dengan Computer Vision untuk deteksi aktivitas merokok di area laboratorium.
+                        Pemantauan kamera CCTV laboratorium, verifikasi laporan pelanggaran, dan penerbitan surat peringatan dalam satu panel admin.
                     </p>
-
-                    <div className="grid grid-cols-2 gap-3 pt-3 text-xs font-mono">
-                        <div className="bg-slate-800/80 border border-slate-700/70 p-3 rounded-lg">
-                            <span className="text-slate-400 block text-[11px]">Kamera CCTV Lab:</span>
-                            <span className="text-white font-bold text-sm">13 Titik Pantau</span>
-                        </div>
-                        <div className="bg-slate-800/80 border border-slate-700/70 p-3 rounded-lg">
-                            <span className="text-slate-400 block text-[11px]">Protokol Stream:</span>
-                            <span className="text-white font-bold text-sm">WebRTC MediaMTX</span>
-                        </div>
-                    </div>
                 </div>
 
-                {/* Footer Kiri */}
-                <div className="relative z-10 text-xs text-slate-500 font-medium">
-                    Prototype Skripsi S1 Teknik Informatika • Hak Akses Terbatas Operator
+                <div className="text-xs text-slate-300 font-medium">
+                    Pusat Laboratorium Terpadu - Akses Petugas dan Administrator
                 </div>
             </div>
 
             {/* Sisi Kanan: Formulir Masuk */}
-            <div className="w-full lg:w-1/2 min-h-screen flex items-center justify-center p-4 sm:p-8 lg:p-10 bg-white dark:bg-neutral-900 overflow-y-auto">
+            <div className="w-full lg:w-1/2 min-h-dvh flex items-center justify-center p-5 sm:p-8 lg:p-10 bg-white dark:bg-neutral-900">
                 <div className="w-full max-w-sm space-y-6">
-                    {/* Header Formulir */}
+                    {/* Identitas Ringkas di Mobile */}
+                    <div className="flex items-center space-x-2.5 lg:hidden">
+                        <div className="w-9 h-9 rounded-lg bg-blue-700 flex items-center justify-center text-white">
+                            <Shield className="w-4 h-4" />
+                        </div>
+                        <div>
+                            <p className="text-sm font-extrabold text-slate-900 dark:text-white leading-none">E.S.I.S</p>
+                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Pusat Laboratorium Terpadu</p>
+                        </div>
+                    </div>
+
                     <div>
                         <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                             Masuk ke Sistem
                         </h2>
-                        <p className="text-slate-500 dark:text-slate-400 mt-1 text-xs">
-                            Masukkan akun petugas pengawas atau administrator laboratorium.
+                        <p className="text-slate-600 dark:text-slate-300 mt-1 text-xs sm:text-sm">
+                            Masukkan akun petugas atau administrator laboratorium.
                         </p>
                     </div>
 
-                    {/* Alert Pesan Error */}
                     {errorMsg && (
-                        <div className="flex items-start space-x-2 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-lg text-rose-600 dark:text-rose-400 text-xs">
+                        <div
+                            role="alert"
+                            className="flex items-start space-x-2 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-lg text-rose-700 dark:text-rose-300 text-xs"
+                        >
                             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                             <span>{errorMsg}</span>
                         </div>
                     )}
 
-                    {/* Form Input */}
-                    <form onSubmit={handleLogin} className="space-y-4 text-xs">
-                        {/* Input Username */}
+                    <form onSubmit={handleLogin} className="space-y-4 text-xs sm:text-sm">
                         <div className="space-y-1.5">
-                            <label className="font-semibold text-slate-700 dark:text-slate-300 block">
+                            <label htmlFor="login-username" className="font-semibold text-slate-800 dark:text-slate-200 block text-xs">
                                 Nama Pengguna
                             </label>
                             <div className="relative">
-                                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500 dark:text-slate-300">
                                     <User className="w-4 h-4" />
                                 </span>
                                 <input
+                                    id="login-username"
                                     type="text"
                                     value={username}
                                     onChange={(e) => setUsername(e.target.value)}
-                                    className="w-full pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg text-slate-900 dark:text-white outline-none focus:border-blue-600 focus:bg-white dark:focus:bg-neutral-800 transition-all"
+                                    className="w-full min-h-[44px] pl-9 pr-3 py-2.5 bg-slate-50 dark:bg-neutral-800 border border-slate-300 dark:border-neutral-700 rounded-lg text-sm text-slate-900 dark:text-white focus:border-blue-700 focus:bg-white dark:focus:bg-neutral-800 transition-colors"
                                     placeholder="Nama pengguna"
                                     required
                                     autoFocus
@@ -134,27 +122,27 @@ export default function LoginPage() {
                             </div>
                         </div>
 
-                        {/* Input Password */}
                         <div className="space-y-1.5">
-                            <label className="font-semibold text-slate-700 dark:text-slate-300 block">
+                            <label htmlFor="login-password" className="font-semibold text-slate-800 dark:text-slate-200 block text-xs">
                                 Kata Sandi
                             </label>
                             <div className="relative">
-                                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500 dark:text-slate-300">
                                     <Lock className="w-4 h-4" />
                                 </span>
                                 <input
+                                    id="login-password"
                                     type={showPassword ? "text" : "password"}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className="w-full pl-9 pr-10 py-2.5 bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg text-slate-900 dark:text-white outline-none focus:border-blue-600 focus:bg-white dark:focus:bg-neutral-800 transition-all"
-                                    placeholder="••••••••••••"
+                                    className="w-full min-h-[44px] pl-9 pr-12 py-2.5 bg-slate-50 dark:bg-neutral-800 border border-slate-300 dark:border-neutral-700 rounded-lg text-sm text-slate-900 dark:text-white focus:border-blue-700 focus:bg-white dark:focus:bg-neutral-800 transition-colors"
+                                    placeholder="Kata sandi"
                                     required
                                 />
                                 <button
                                     type="button"
                                     onClick={() => setShowPassword(!showPassword)}
-                                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                                    className="absolute inset-y-0 right-0 min-w-[44px] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                                     aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
                                 >
                                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -162,11 +150,10 @@ export default function LoginPage() {
                             </div>
                         </div>
 
-                        {/* Tombol Submit Masuk */}
                         <button
                             type="submit"
                             disabled={isLoading}
-                            className="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg transition-colors flex items-center justify-center space-x-2 disabled:opacity-70 disabled:cursor-not-allowed shadow-xs mt-3"
+                            className="w-full min-h-[44px] bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg transition-colors flex items-center justify-center space-x-2 disabled:opacity-70 disabled:cursor-not-allowed text-sm mt-2"
                         >
                             {isLoading ? (
                                 <>
@@ -178,11 +165,6 @@ export default function LoginPage() {
                             )}
                         </button>
                     </form>
-
-                    {/* Catatan Hak Akses Sistem */}
-                    <div className="pt-2 text-center border-t border-slate-100 dark:border-neutral-800 text-[11px] text-slate-400">
-                        Pusat Laboratorium Terpadu • Akses terbatas petugas
-                    </div>
                 </div>
             </div>
         </div>

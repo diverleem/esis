@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect, useSyncExternalStore } from "react";
+import { useState, useEffect, useSyncExternalStore, useCallback } from "react";
 import {
     Video,
     ShieldAlert,
@@ -9,29 +9,16 @@ import {
     FileCheck,
     ExternalLink,
     CheckCircle2,
-    Eye
+    Eye,
+    AlertCircle,
+    Loader2,
+    RefreshCw,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { useTheme } from "next-themes";
 import { getGroupBadgeColor } from "@/utils/colors";
 
 const emptySubscribe = () => () => {};
-
-// Data tren deteksi mingguan di Pusat Laboratorium Terpadu (PLT)
-const weeklyIncidentData = [
-    { day: "Senin", deteksi: 4, terverifikasi: 3 },
-    { day: "Selasa", deteksi: 2, terverifikasi: 2 },
-    { day: "Rabu", deteksi: 5, terverifikasi: 4 },
-    { day: "Kamis", deteksi: 1, terverifikasi: 1 },
-    { day: "Jumat", deteksi: 3, terverifikasi: 3 },
-    { day: "Sabtu", deteksi: 0, terverifikasi: 0 },
-];
-
-// Data distribusi per lantai laboratorium
-const zoneDistribution = [
-    { zone: "Lantai 5 (Lab Hardware & Riset)", count: 7, percentage: "47%" },
-    { zone: "Lantai 6 (Lab Software & Jaringan)", count: 8, percentage: "53%" },
-];
 
 interface DashboardCam {
     id: number | string;
@@ -40,397 +27,455 @@ interface DashboardCam {
     url: string;
 }
 
-// Data riwayat pelanggaran terkini untuk tabel pemantauan
-const initialRecentIncidents = [
-    {
-        id: "PLG-202610-001",
-        time: "10:14 WIB, Hari ini",
-        location: "Lab Programming (Lt. 5)",
-        camera: "CAM_03",
-        confidence: "94.2%",
-        status: "Menunggu Verifikasi",
-        statusType: "pending",
-        pelaku: "Mahasiswa (Perlu Konfirmasi)",
-    },
-    {
-        id: "PLG-202610-002",
-        time: "08:45 WIB, Hari ini",
-        location: "Lab Sistem Digital (Lt. 5)",
-        camera: "CAM_01",
-        confidence: "91.8%",
-        status: "Terverifikasi (SP-1)",
-        statusType: "verified",
-        pelaku: "Mhs 2021-081023 (Fulan A.)",
-    },
-    {
-        id: "PLG-202610-003",
-        time: "15:20 WIB, Kemarin",
-        location: "Lab Jaringan (Lt. 6)",
-        camera: "CAM_06",
-        confidence: "88.5%",
-        status: "Terverifikasi (Peringatan Lisan)",
-        statusType: "verified",
-        pelaku: "Tamu / Eksternal Lab",
-    },
-    {
-        id: "PLG-202610-004",
-        time: "11:05 WIB, Kemarin",
-        location: "Lab Multimedia 2 (Lt. 6)",
-        camera: "CAM_08",
-        confidence: "64.1%",
-        status: "Ditolak (False Positive)",
-        statusType: "rejected",
-        pelaku: "Bukan Aktivitas Merokok (Vape/Pena)",
-    },
-];
+interface ApiViolationItem {
+    id: string;
+    created_at: string;
+    location: string;
+    location_group?: string;
+    confidence_smoking?: number | null;
+    student_name?: string | null;
+    status: string;
+    sp_number?: string | null;
+}
+
+interface WeeklyPoint {
+    day: string;
+    deteksi: number;
+    terverifikasi: number;
+}
+
+interface ZoneCount {
+    zone: string;
+    count: number;
+    percentage: number;
+}
+
+const isVerifiedStatus = (status: string) =>
+    status === "verified" || status === "verified_staff" || status === "verified_sp1" || status === "verified_sp2";
+
+const statusLabelMap: Record<string, string> = {
+    pending: "Menunggu Verifikasi",
+    verified: "Terverifikasi",
+    verified_staff: "Terverifikasi",
+    verified_sp1: "Terverifikasi",
+    verified_sp2: "Terverifikasi",
+    rejected: "Ditolak",
+};
 
 export default function DashboardPage() {
     const { theme } = useTheme();
     const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
-    const [currentUser, setCurrentUser] = useState<{ id: string; username: string; role: string; name?: string } | null>(null);
-    const [incidents, setIncidents] = useState(initialRecentIncidents);
+
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
     const [filterStatus, setFilterStatus] = useState<string>("all");
+
     const [totalCameras, setTotalCameras] = useState<number>(0);
     const [dashboardCameras, setDashboardCameras] = useState<DashboardCam[]>([]);
+    const [zoneDistribution, setZoneDistribution] = useState<ZoneCount[]>([]);
+    const [violations, setViolations] = useState<ApiViolationItem[]>([]);
+
+    const fetchDashboardData = useCallback(async () => {
+        try {
+            const [streamRes, violRes] = await Promise.all([
+                fetch("/api/streaming", { cache: "no-store" }),
+                fetch("/api/violations?limit=100", { cache: "no-store" }),
+            ]);
+
+            if (!streamRes.ok && !violRes.ok) {
+                throw new Error("Gagal memuat data dari server.");
+            }
+
+            if (streamRes.ok) {
+                const streamData = await streamRes.json();
+                if (streamData?.success && Array.isArray(streamData.streams)) {
+                    const rawStreams = streamData.streams as Array<{
+                        id: number | string;
+                        label: string;
+                        location_group?: string;
+                        ecam_path?: string;
+                        server_base_url?: string;
+                        stream_url?: string;
+                    }>;
+                    setTotalCameras(rawStreams.length);
+
+                    const cams: DashboardCam[] = rawStreams.slice(0, 4).map((s) => {
+                        const rawEcam = s.ecam_path || "ecam_lab_sisdig";
+                        const cleanEcam = rawEcam.startsWith("ecam")
+                            ? rawEcam
+                            : `ecam_${rawEcam.replace(/^cam_/, "")}`;
+                        const baseUrl = (s.server_base_url || "https://stream.ucim.my.id").replace(/\/+$/, "");
+                        return {
+                            id: s.id,
+                            label: s.label,
+                            location_group: s.location_group || "Gedung PLT",
+                            url: s.stream_url || `${baseUrl}/${cleanEcam}/`,
+                        };
+                    });
+                    setDashboardCameras(cams);
+
+                    const groupCounts = new Map<string, number>();
+                    for (const s of rawStreams) {
+                        const grp = s.location_group || "Lainnya";
+                        groupCounts.set(grp, (groupCounts.get(grp) || 0) + 1);
+                    }
+                    const total = rawStreams.length || 1;
+                    const dist: ZoneCount[] = Array.from(groupCounts.entries()).map(([zone, count]) => ({
+                        zone,
+                        count,
+                        percentage: Math.round((count / total) * 100),
+                    }));
+                    setZoneDistribution(dist);
+                }
+            }
+
+            if (violRes.ok) {
+                const violData = await violRes.json();
+                if (violData?.success && Array.isArray(violData.violations)) {
+                    setViolations(violData.violations);
+                }
+            }
+            setLoadError(null);
+        } catch (err: unknown) {
+            setLoadError(err instanceof Error ? err.message : "Gagal memuat data dasbor.");
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    const loadDashboardData = useCallback(() => {
+        setLoading(true);
+        setLoadError(null);
+        fetchDashboardData();
+    }, [fetchDashboardData]);
 
     useEffect(() => {
-        fetch("/api/auth/me")
-            .then((res) => (res.ok ? res.json() : null))
-            .then((data) => {
-                if (data?.authenticated && data?.user) {
-                    setCurrentUser(data.user);
-                }
-            })
-            .catch(() => {});
-
-        // Ambil data streaming kamera aktual dari database
-        fetch("/api/streaming")
-            .then((res) => (res.ok ? res.json() : null))
-            .then((data) => {
-                if (data?.success && Array.isArray(data.streams)) {
-                    setTotalCameras(data.streams.length);
-
-                    // Ambil kamera untuk tampilan Quick Video Wall (gunakan WebRTC Substream ecam)
-                    const streamsWithPinggy: DashboardCam[] = data.streams
-                        .filter((s: { hls_source?: string; ecam_path?: string }) => Boolean(s.hls_source || s.ecam_path))
-                        .map((s: { id: number | string; label: string; location_group?: string; hls_source?: string; ecam_path?: string }) => {
-                            const rawEcam = s.ecam_path || "ecam_lab_sisdig";
-                            const cleanEcam = rawEcam.startsWith("ecam") ? rawEcam : `ecam_${rawEcam.replace(/^cam_/, "")}`;
-                            const webrtcUrl = `https://stream.ucim.my.id/${cleanEcam}/`;
-                            return {
-                                id: s.id,
-                                label: s.label,
-                                location_group: s.location_group || "Lantai 5 Gedung PLT",
-                                url: webrtcUrl,
-                            };
-                        });
-
-                    // Randomize / acak kamera untuk tampilan Quick Video Wall
-                    const shuffled = [...streamsWithPinggy].sort(() => 0.5 - Math.random());
-                    setDashboardCameras(shuffled.slice(0, 4));
-                }
-            })
-            .catch(() => {});
-    }, []);
+        const timer = setTimeout(fetchDashboardData, 0);
+        return () => clearTimeout(timer);
+    }, [fetchDashboardData]);
 
     const isDark = mounted && theme === "dark";
 
-    const filteredIncidents = incidents.filter((item) => {
-        if (filterStatus === "all") return true;
-        return item.statusType === filterStatus;
-    });
+    // Metrik nyata dari data API
+    const todayKey = new Date().toLocaleDateString("id-ID");
+    const todayCount = violations.filter(
+        (v) => new Date(v.created_at).toLocaleDateString("id-ID") === todayKey
+    ).length;
+    const pendingCount = violations.filter((v) => v.status === "pending").length;
+    const verifiedCount = violations.filter((v) => isVerifiedStatus(v.status)).length;
 
-    const handleVerify = (id: string) => {
-        setIncidents((prev) =>
-            prev.map((item) => {
-                if (item.id === id) {
-                    return {
-                        ...item,
-                        status: "Terverifikasi (SP-1)",
-                        statusType: "verified",
-                    };
-                }
-                return item;
-            }),
-        );
-    };
+    // Grafik 6 hari terakhir dari data pelanggaran aktual
+    const weeklyIncidentData: WeeklyPoint[] = Array.from({ length: 6 }, (_, idx) => {
+        const d = new Date();
+        d.setDate(d.getDate() - (5 - idx));
+        const dateKey = d.toLocaleDateString("id-ID");
+        const dayName = d.toLocaleDateString("id-ID", { weekday: "short" });
+        const dayItems = violations.filter((v) => new Date(v.created_at).toLocaleDateString("id-ID") === dateKey);
+        return {
+            day: dayName,
+            deteksi: dayItems.length,
+            terverifikasi: dayItems.filter((v) => isVerifiedStatus(v.status)).length,
+        };
+    });
+    const hasWeeklyData = weeklyIncidentData.some((d) => d.deteksi > 0 || d.terverifikasi > 0);
+
+    const recentViolations = violations
+        .filter((item) => {
+            if (filterStatus === "all") return true;
+            if (filterStatus === "pending") return item.status === "pending";
+            if (filterStatus === "verified") return isVerifiedStatus(item.status);
+            return true;
+        })
+        .slice(0, 6);
 
     return (
-        <div className="space-y-6">
-            {/* Header Ringkasan Operasional VMS */}
-            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-5 shadow-2xs">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                        <div className="flex items-center space-x-2">
-                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-                                PUSAT LABORATORIUM TERPADU (PLT)
-                            </span>
-                            <span className="text-slate-300 dark:text-neutral-700">|</span>
-                            <span className="text-xs text-slate-500 dark:text-slate-400">
-                                Pengawasan Kawasan Tanpa Rokok (KTR)
-                            </span>
-                        </div>
-                        <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                            Status Operasional Pemantauan & Disiplin Lab
+        <div className="space-y-5">
+            {/* Ringkasan & Aksi Cepat */}
+            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 sm:p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                            Ringkasan Pemantauan
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Streaming kamera RTSP/WebRTC terpusat via MediaMTX & deteksi aktivitas merokok berbasis Computer
-                            Vision.
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                            Status kamera aktif dan laporan pelanggaran di Pusat Laboratorium Terpadu.
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                         <Link
                             href="/cctv"
-                            className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                            className="min-h-[44px] inline-flex items-center justify-center space-x-2 px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold transition-colors"
                         >
-                            <Video className="w-3.5 h-3.5" />
-                            <span>Buka Live CCTV Matrix</span>
+                            <Video className="w-4 h-4" />
+                            <span>Buka Live CCTV</span>
                         </Link>
                         <Link
                             href="/violation"
-                            className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-slate-200 rounded-lg text-xs font-semibold transition-colors border border-slate-200 dark:border-neutral-700"
+                            className="min-h-[44px] inline-flex items-center justify-center space-x-2 px-4 py-2 bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-800 dark:text-slate-100 rounded-lg text-xs font-semibold transition-colors border border-slate-200 dark:border-neutral-700"
                         >
-                            <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                            <span>Log Deteksi</span>
+                            <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                            <span>Catatan Pelanggaran</span>
                         </Link>
                     </div>
                 </div>
             </div>
 
-            {/* 4 Kartu Metrik Operasional VMS & KTR */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {/* Metrik 1: Total Kamera */}
-                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 shadow-2xs">
-                    <div className="flex items-center justify-between">
+            {loadError && (
+                <div className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-800 dark:text-rose-200">
+                    <div className="flex items-center space-x-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{loadError}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={loadDashboardData}
+                        className="min-h-[36px] inline-flex items-center justify-center space-x-1.5 px-3 py-1.5 bg-white dark:bg-neutral-900 border border-rose-300 dark:border-rose-700 rounded-lg font-semibold"
+                    >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>Coba Lagi</span>
+                    </button>
+                </div>
+            )}
+
+            {/* 4 Metrik Operasional */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-3.5 sm:p-4">
+                    <div className="flex items-start justify-between gap-2">
                         <div>
-                            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Kamera Lab Terhubung</p>
-                            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
-                                {totalCameras > 0 ? `${totalCameras} / ${totalCameras}` : "19 / 19"}
+                            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Kamera Terdaftar</p>
+                            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1">
+                                {loading ? "-" : totalCameras}
                             </h3>
-                            <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-1 flex items-center space-x-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block"></span>
-                                <span>Kamera Terdaftar</span>
-                            </p>
                         </div>
-                        <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-neutral-800 text-blue-700 dark:text-blue-400 flex items-center justify-center shrink-0">
-                            <Video className="w-5 h-5" />
+                        <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-neutral-800 text-blue-700 dark:text-blue-400 flex items-center justify-center shrink-0">
+                            <Video className="w-4 h-4" />
                         </div>
                     </div>
                 </div>
 
-                {/* Metrik 2: Deteksi Hari Ini */}
-                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 shadow-2xs">
-                    <div className="flex items-center justify-between">
+                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-3.5 sm:p-4">
+                    <div className="flex items-start justify-between gap-2">
                         <div>
-                            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Deteksi Hari Ini</p>
-                            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">2 Kejadian</h3>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                                Lab Lt. 5 (Sisdig & Programming)
-                            </p>
+                            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Laporan Hari Ini</p>
+                            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1">
+                                {loading ? "-" : todayCount}
+                            </h3>
                         </div>
-                        <div className="w-10 h-10 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-                            <ShieldAlert className="w-5 h-5" />
+                        <div className="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 flex items-center justify-center shrink-0">
+                            <ShieldAlert className="w-4 h-4" />
                         </div>
                     </div>
                 </div>
 
-                {/* Metrik 3: Menunggu Verifikasi */}
-                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 shadow-2xs">
-                    <div className="flex items-center justify-between">
+                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-3.5 sm:p-4">
+                    <div className="flex items-start justify-between gap-2">
                         <div>
-                            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Menunggu Verifikasi</p>
-                            <h3 className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">1 Laporan</h3>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Perlu tinjauan rekaman laboran</p>
+                            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Perlu Verifikasi</p>
+                            <h3 className="text-xl sm:text-2xl font-bold text-amber-700 dark:text-amber-400 mt-1">
+                                {loading ? "-" : pendingCount}
+                            </h3>
                         </div>
-                        <div className="w-10 h-10 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                            <Clock className="w-5 h-5" />
+                        <div className="w-9 h-9 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+                            <Clock className="w-4 h-4" />
                         </div>
                     </div>
                 </div>
 
-                {/* Metrik 4: Tindak Lanjut SP */}
-                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 shadow-2xs">
-                    <div className="flex items-center justify-between">
+                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-3.5 sm:p-4">
+                    <div className="flex items-start justify-between gap-2">
                         <div>
-                            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Surat Peringatan (SP)</p>
-                            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">2 Diterbitkan</h3>
-                            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Penegakan Tata Tertib Lab</p>
+                            <p className="text-xs font-medium text-slate-600 dark:text-slate-300">Terverifikasi</p>
+                            <h3 className="text-xl sm:text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-1">
+                                {loading ? "-" : verifiedCount}
+                            </h3>
                         </div>
-                        <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                            <FileCheck className="w-5 h-5" />
+                        <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                            <FileCheck className="w-4 h-4" />
                         </div>
                     </div>
                 </div>
             </div>
 
-            {/* Quick Video Wall (Cuplikan 4 Kamera Acak dari Database) */}
-            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-5 shadow-2xs">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
-                    <div className="flex items-center space-x-2">
-                        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500"></div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                            Quick Video Wall
-                        </h3>
-                    </div>
+            {/* Pratinjau Kamera */}
+            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 sm:p-5">
+                <div className="flex items-center justify-between mb-3.5 gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pratinjau Kamera</h3>
                     <Link
                         href="/cctv"
-                        className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center space-x-1"
+                        className="min-h-[36px] text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline inline-flex items-center space-x-1"
                     >
-                        <span>Lihat Seluruh {totalCameras > 0 ? `${totalCameras} ` : ""}Kamera</span>
-                        <ExternalLink className="w-3 h-3" />
+                        <span>Lihat Semua ({totalCameras})</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
                     </Link>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-                    {dashboardCameras.map((cam) => (
-                        <div
-                            key={cam.id}
-                            className="bg-neutral-950 rounded-lg border border-slate-200 dark:border-neutral-800 overflow-hidden relative group flex flex-col"
-                        >
-                            {/* Bar atas keterangan kamera */}
-                            <div className="bg-neutral-900/95 border-b border-neutral-800 px-3 py-2 flex items-center justify-between text-xs">
-                                <div className="flex items-center space-x-2 truncate">
-                                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                                    <p className="font-semibold text-white truncate text-xs">{cam.label}</p>
+                {loading ? (
+                    <div className="py-10 text-center text-xs text-slate-600 dark:text-slate-300">
+                        <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-blue-700 dark:text-blue-400" />
+                        <span>Memuat pratinjau kamera...</span>
+                    </div>
+                ) : dashboardCameras.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-slate-600 dark:text-slate-300">
+                        Belum ada kamera yang terdaftar. Tambahkan kamera di menu Pengaturan.
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                        {dashboardCameras.map((cam) => (
+                            <div
+                                key={cam.id}
+                                className="bg-neutral-950 rounded-lg border border-slate-200 dark:border-neutral-800 overflow-hidden flex flex-col"
+                            >
+                                <div className="bg-neutral-900 border-b border-neutral-800 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                    <p className="font-semibold text-white truncate min-w-0">{cam.label}</p>
+                                    <span
+                                        className={`px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 max-w-[45%] truncate ${getGroupBadgeColor(
+                                            cam.location_group
+                                        )}`}
+                                    >
+                                        {cam.location_group}
+                                    </span>
                                 </div>
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border shrink-0 ${getGroupBadgeColor(cam.location_group)}`}>
-                                    {cam.location_group}
-                                </span>
+                                <div className="aspect-video w-full bg-neutral-900 relative">
+                                    <iframe
+                                        src={cam.url}
+                                        className="w-full h-full border-none"
+                                        title={`Feed ${cam.label}`}
+                                        allowFullScreen
+                                    />
+                                </div>
                             </div>
-
-                            {/* Player Frame */}
-                            <div className="aspect-video w-full bg-neutral-900 relative">
-                                <iframe
-                                    src={cam.url}
-                                    className="w-full h-full border-none"
-                                    title={`Feed ${cam.label}`}
-                                    allowFullScreen
-                                />
-                            </div>
-                        </div>
-                    ))}
-                </div>
+                        ))}
+                    </div>
+                )}
             </div>
 
-            {/* Bagian Analitik Pengawasan: Grafik Tren & Distribusi Zona Lab */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-                {/* Grafik Tren Deteksi Mingguan (2 Kolom) */}
-                <div className="lg:col-span-2 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-5 shadow-2xs">
-                    <div className="flex items-center justify-between mb-4">
+            {/* Grafik & Distribusi Kamera */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5">
+                <div className="lg:col-span-2 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 sm:p-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-2">
                         <div>
                             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                                Tren Deteksi Pelanggaran KTR Mingguan
+                                Laporan 6 Hari Terakhir
                             </h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
-                                Perbandingan insiden terdeteksi oleh AI vs hasil verifikasi laboran
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                                Jumlah laporan masuk dibandingkan dengan yang terverifikasi.
                             </p>
                         </div>
                         <div className="flex items-center space-x-3 text-xs">
                             <div className="flex items-center space-x-1.5">
-                                <span className="w-2.5 h-2.5 rounded bg-blue-600 inline-block"></span>
-                                <span className="text-slate-600 dark:text-slate-400 text-[11px]">Deteksi AI</span>
+                                <span className="w-2.5 h-2.5 rounded bg-blue-600 inline-block" />
+                                <span className="text-slate-700 dark:text-slate-300">Masuk</span>
                             </div>
                             <div className="flex items-center space-x-1.5">
-                                <span className="w-2.5 h-2.5 rounded bg-emerald-500 inline-block"></span>
-                                <span className="text-slate-600 dark:text-slate-400 text-[11px]">Terverifikasi</span>
+                                <span className="w-2.5 h-2.5 rounded bg-emerald-600 inline-block" />
+                                <span className="text-slate-700 dark:text-slate-300">Terverifikasi</span>
                             </div>
                         </div>
                     </div>
 
-                    <div className="h-64 w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={weeklyIncidentData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#262626" : "#f1f5f9"} />
-                                <XAxis
-                                    dataKey="day"
-                                    tick={{ fill: isDark ? "#94a3b8" : "#64748b", fontSize: 11 }}
-                                    axisLine={false}
-                                    tickLine={false}
-                                />
-                                <YAxis
-                                    allowDecimals={false}
-                                    tick={{ fill: isDark ? "#94a3b8" : "#64748b", fontSize: 11 }}
-                                    axisLine={false}
-                                    tickLine={false}
-                                />
-                                <Tooltip
-                                    contentStyle={{
-                                        backgroundColor: isDark ? "#171717" : "#ffffff",
-                                        borderColor: isDark ? "#262626" : "#e2e8f0",
-                                        borderRadius: "8px",
-                                        fontSize: "12px",
-                                    }}
-                                />
-                                <Bar dataKey="deteksi" fill="#2563eb" radius={[4, 4, 0, 0]} name="Deteksi AI" />
-                                <Bar dataKey="terverifikasi" fill="#10b981" radius={[4, 4, 0, 0]} name="Terverifikasi" />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
+                    {loading ? (
+                        <div className="h-56 flex items-center justify-center text-xs text-slate-600 dark:text-slate-300">
+                            Memuat grafik...
+                        </div>
+                    ) : !hasWeeklyData ? (
+                        <div className="h-56 flex items-center justify-center text-center text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-neutral-800/40 rounded-lg">
+                            Belum ada laporan pelanggaran dalam 6 hari terakhir.
+                        </div>
+                    ) : (
+                        <div className="h-60 w-full">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={weeklyIncidentData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                                    <CartesianGrid strokeDasharray="3 3" stroke={isDark ? "#262626" : "#e2e8f0"} />
+                                    <XAxis
+                                        dataKey="day"
+                                        tick={{ fill: isDark ? "#cbd5e1" : "#475569", fontSize: 11 }}
+                                        axisLine={false}
+                                        tickLine={false}
+                                    />
+                                    <YAxis
+                                        allowDecimals={false}
+                                        tick={{ fill: isDark ? "#cbd5e1" : "#475569", fontSize: 11 }}
+                                        axisLine={false}
+                                        tickLine={false}
+                                    />
+                                    <Tooltip
+                                        contentStyle={{
+                                            backgroundColor: isDark ? "#171717" : "#ffffff",
+                                            borderColor: isDark ? "#262626" : "#e2e8f0",
+                                            borderRadius: "8px",
+                                            fontSize: "12px",
+                                        }}
+                                    />
+                                    <Bar dataKey="deteksi" fill="#2563eb" radius={[4, 4, 0, 0]} name="Laporan Masuk" />
+                                    <Bar dataKey="terverifikasi" fill="#059669" radius={[4, 4, 0, 0]} name="Terverifikasi" />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    )}
                 </div>
 
-                {/* Cakupan Zona Laboratorium PLT (1 Kolom) */}
-                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-5 shadow-2xs flex flex-col justify-between">
+                {/* Distribusi Kamera per Lokasi */}
+                <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between">
                     <div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Cakupan Wilayah Laboratorium</h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                            Distribusi kamera aktif di Gedung Pusat Lab Terpadu
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">Sebaran Kamera</h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mb-4">
+                            Jumlah kamera berdasarkan kelompok lokasi.
                         </p>
 
-                        <div className="space-y-4">
-                            {zoneDistribution.map((item, idx) => (
-                                <div
-                                    key={idx}
-                                    className="p-3 rounded-lg bg-slate-50 dark:bg-neutral-800/60 border border-slate-200/60 dark:border-neutral-700/60"
-                                >
-                                    <div className="flex justify-between items-center mb-1.5">
-                                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                            {item.zone}
-                                        </span>
-                                        <span className="text-xs font-bold text-blue-600 dark:text-blue-400">
-                                            {item.count} Kamera
-                                        </span>
+                        {loading ? (
+                            <p className="text-xs text-slate-600 dark:text-slate-300">Memuat sebaran...</p>
+                        ) : zoneDistribution.length === 0 ? (
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                                Belum ada data lokasi kamera.
+                            </p>
+                        ) : (
+                            <div className="space-y-3">
+                                {zoneDistribution.map((item) => (
+                                    <div
+                                        key={item.zone}
+                                        className="p-3 rounded-lg bg-slate-50 dark:bg-neutral-800/60 border border-slate-200/80 dark:border-neutral-700/60"
+                                    >
+                                        <div className="flex justify-between items-center gap-2 mb-1.5">
+                                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                                {item.zone}
+                                            </span>
+                                            <span className="text-xs font-bold text-blue-700 dark:text-blue-400 shrink-0">
+                                                {item.count} kamera
+                                            </span>
+                                        </div>
+                                        <div className="w-full bg-slate-200 dark:bg-neutral-700 h-2 rounded-full overflow-hidden">
+                                            <div
+                                                className="bg-blue-700 h-full rounded-full transition-all"
+                                                style={{ width: `${item.percentage}%` }}
+                                            />
+                                        </div>
                                     </div>
-                                    <div className="w-full bg-slate-200 dark:bg-neutral-700 h-2 rounded-full overflow-hidden">
-                                        <div
-                                            className="bg-blue-600 h-full rounded-full transition-all"
-                                            style={{ width: item.percentage }}
-                                        />
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="mt-5 p-3 rounded-lg border border-blue-100 dark:border-blue-950 bg-blue-50/50 dark:bg-blue-950/20 text-xs text-slate-600 dark:text-slate-300">
-                        <p className="font-semibold text-blue-900 dark:text-blue-300 mb-0.5">Tata Tertib KTR Kampus</p>
-                        <p className="text-[11px] leading-relaxed">
-                            Berdasarkan SK Rektor, seluruh ruang laboratorium komputer PLT merupakan zona terlarang untuk rokok
-                            konvensional maupun rokok elektronik.
-                        </p>
+                                ))}
+                            </div>
+                        )}
                     </div>
                 </div>
             </div>
 
-            {/* Tabel Log Deteksi Pelanggaran Terkini */}
-            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-5 shadow-2xs">
+            {/* Log Kejadian Terbaru */}
+            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 sm:p-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
                     <div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Log Kejadian Deteksi Terbaru</h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Daftar aktivitas mencurigakan yang terekam oleh kamera pengawas
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Catatan Pelanggaran Terbaru</h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                            Daftar laporan terbaru yang masuk ke sistem.
                         </p>
                     </div>
 
-                    {/* Filter Status Sederhana & Fungsional */}
-                    <div className="flex items-center space-x-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                         <button
                             type="button"
                             onClick={() => setFilterStatus("all")}
-                            className={`px-2.5 py-1 text-xs rounded-md font-medium transition-colors ${
+                            className={`min-h-[38px] px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${
                                 filterStatus === "all"
-                                    ? "bg-slate-800 dark:bg-neutral-700 text-white"
-                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                                    ? "bg-slate-900 dark:bg-neutral-700 text-white font-semibold"
+                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200"
                             }`}
                         >
                             Semua
@@ -438,10 +483,10 @@ export default function DashboardPage() {
                         <button
                             type="button"
                             onClick={() => setFilterStatus("pending")}
-                            className={`px-2.5 py-1 text-xs rounded-md font-medium transition-colors ${
+                            className={`min-h-[38px] px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${
                                 filterStatus === "pending"
-                                    ? "bg-amber-600 text-white"
-                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                                    ? "bg-amber-600 text-white font-semibold"
+                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200"
                             }`}
                         >
                             Perlu Verifikasi
@@ -449,10 +494,10 @@ export default function DashboardPage() {
                         <button
                             type="button"
                             onClick={() => setFilterStatus("verified")}
-                            className={`px-2.5 py-1 text-xs rounded-md font-medium transition-colors ${
+                            className={`min-h-[38px] px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${
                                 filterStatus === "verified"
-                                    ? "bg-emerald-600 text-white"
-                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                                    ? "bg-emerald-700 text-white font-semibold"
+                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200"
                             }`}
                         >
                             Terverifikasi
@@ -460,83 +505,146 @@ export default function DashboardPage() {
                     </div>
                 </div>
 
-                {filteredIncidents.length === 0 ? (
-                    /* State Kosong (Empty State) */
-                    <div className="py-12 text-center text-slate-400">
-                        <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-emerald-500" />
-                        <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Tidak ada insiden dengan filter ini
+                {loading ? (
+                    <div className="py-10 text-center text-xs text-slate-600 dark:text-slate-300">
+                        <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-blue-700 dark:text-blue-400" />
+                        <span>Memuat catatan pelanggaran...</span>
+                    </div>
+                ) : recentViolations.length === 0 ? (
+                    <div className="py-10 text-center text-slate-600 dark:text-slate-300">
+                        <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-emerald-600 dark:text-emerald-400" />
+                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                            Belum ada laporan pada filter ini
                         </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">Semua kondisi laboratorium terpantau tertib dan aman.</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                            Coba pilih filter lain atau lihat halaman Catatan Pelanggaran.
+                        </p>
                     </div>
                 ) : (
-                    <div className="overflow-x-auto -mx-1 sm:mx-0">
-                        <table className="w-full text-left text-xs min-w-[680px]">
-                            <thead>
-                                <tr className="border-b border-slate-200 dark:border-neutral-800 text-slate-500 dark:text-slate-400 font-semibold">
-                                    <th className="pb-3 pl-1">No. Berkas</th>
-                                    <th className="pb-3">Waktu Kejadian</th>
-                                    <th className="pb-3">Lokasi Lab & CCTV</th>
-                                    <th className="pb-3">Confidence AI</th>
-                                    <th className="pb-3">Status Verifikasi</th>
-                                    <th className="pb-3">Keterangan Pelaku</th>
-                                    <th className="pb-3 text-right pr-1">Tindakan</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-neutral-800">
-                                {filteredIncidents.map((row) => (
-                                    <tr key={row.id} className="hover:bg-slate-50 dark:hover:bg-neutral-800/40 transition-colors">
-                                        <td className="py-3 pl-1 font-mono font-semibold text-slate-800 dark:text-slate-200">
-                                            {row.id}
-                                        </td>
-                                        <td className="py-3 text-slate-600 dark:text-slate-300">{row.time}</td>
-                                        <td className="py-3">
-                                            <p className="font-medium text-slate-800 dark:text-slate-200">{row.location}</p>
-                                            <span className="text-[10px] text-slate-400 font-mono">{row.camera}</span>
-                                        </td>
-                                        <td className="py-3">
-                                            <span className="font-mono font-semibold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-1.5 py-0.5 rounded">
-                                                {row.confidence}
+                    <>
+                        {/* Tampilan Kartu Mobile (< md) */}
+                        <div className="space-y-2.5 md:hidden">
+                            {recentViolations.map((row) => {
+                                const dt = new Date(row.created_at);
+                                const timeStr = dt.toLocaleString("id-ID", {
+                                    day: "numeric",
+                                    month: "short",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                });
+                                const isPend = row.status === "pending";
+                                const isVer = isVerifiedStatus(row.status);
+                                return (
+                                    <div
+                                        key={row.id}
+                                        className="p-3.5 rounded-lg border border-slate-200 dark:border-neutral-800 bg-slate-50/70 dark:bg-neutral-800/40 space-y-2"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">
+                                                {row.id}
                                             </span>
-                                        </td>
-                                        <td className="py-3">
                                             <span
-                                                className={`inline-flex items-center space-x-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                                                    row.statusType === "pending"
-                                                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                                                        : row.statusType === "verified"
-                                                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                                          : "bg-slate-200 text-slate-700 dark:bg-neutral-800 dark:text-slate-400"
+                                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                                                    isPend
+                                                        ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
+                                                        : isVer
+                                                        ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                        : "bg-slate-200 text-slate-800 dark:bg-neutral-800 dark:text-slate-300"
                                                 }`}
                                             >
-                                                {row.status}
+                                                {statusLabelMap[row.status] || row.status}
                                             </span>
-                                        </td>
-                                        <td className="py-3 text-slate-600 dark:text-slate-300">{row.pelaku}</td>
-                                        <td className="py-3 text-right pr-1">
-                                            {row.statusType === "pending" && currentUser?.role === "admin" ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleVerify(row.id)}
-                                                    className="px-2.5 py-1 bg-blue-700 hover:bg-blue-800 text-white rounded font-medium text-[11px] transition-colors shadow-2xs"
-                                                >
-                                                    Verifikasi Bukti
-                                                </button>
-                                            ) : (
-                                                <Link
-                                                    href="/violation"
-                                                    className="inline-flex items-center text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 font-medium text-[11px]"
-                                                >
-                                                    <Eye className="w-3 h-3 mr-1" />
-                                                    Detail
-                                                </Link>
-                                            )}
-                                        </td>
+                                        </div>
+                                        <div className="text-xs space-y-0.5">
+                                            <p className="font-semibold text-slate-900 dark:text-white">
+                                                {row.location}
+                                            </p>
+                                            <p className="text-slate-600 dark:text-slate-300">
+                                                {row.student_name || "Belum teridentifikasi"} - {timeStr}
+                                            </p>
+                                        </div>
+                                        <div className="pt-1 flex justify-end">
+                                            <Link
+                                                href="/violation"
+                                                className="min-h-[40px] px-3 py-1.5 bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center space-x-1.5"
+                                            >
+                                                <Eye className="w-3.5 h-3.5" />
+                                                <span>Buka Detail</span>
+                                            </Link>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {/* Tampilan Tabel Desktop (>= md) */}
+                        <div className="hidden md:block overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead>
+                                    <tr className="border-b border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-slate-300 font-semibold">
+                                        <th className="pb-3 pl-1">No. Berkas</th>
+                                        <th className="pb-3">Waktu</th>
+                                        <th className="pb-3">Lokasi</th>
+                                        <th className="pb-3">Terduga</th>
+                                        <th className="pb-3">Status</th>
+                                        <th className="pb-3 text-right pr-1">Tindakan</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 dark:divide-neutral-800">
+                                    {recentViolations.map((row) => {
+                                        const dt = new Date(row.created_at);
+                                        const timeStr = dt.toLocaleString("id-ID", {
+                                            day: "numeric",
+                                            month: "short",
+                                            hour: "2-digit",
+                                            minute: "2-digit",
+                                        });
+                                        const isPend = row.status === "pending";
+                                        const isVer = isVerifiedStatus(row.status);
+                                        return (
+                                            <tr
+                                                key={row.id}
+                                                className="hover:bg-slate-50 dark:hover:bg-neutral-800/40 transition-colors"
+                                            >
+                                                <td className="py-3 pl-1 font-mono font-semibold text-slate-900 dark:text-white">
+                                                    {row.id}
+                                                </td>
+                                                <td className="py-3 text-slate-700 dark:text-slate-300">{timeStr}</td>
+                                                <td className="py-3 font-medium text-slate-900 dark:text-slate-100">
+                                                    {row.location}
+                                                </td>
+                                                <td className="py-3 text-slate-700 dark:text-slate-300">
+                                                    {row.student_name || "Belum teridentifikasi"}
+                                                </td>
+                                                <td className="py-3">
+                                                    <span
+                                                        className={`inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-md ${
+                                                            isPend
+                                                                ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
+                                                                : isVer
+                                                                ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                                : "bg-slate-200 text-slate-800 dark:bg-neutral-800 dark:text-slate-300"
+                                                        }`}
+                                                    >
+                                                        {statusLabelMap[row.status] || row.status}
+                                                    </span>
+                                                </td>
+                                                <td className="py-3 text-right pr-1">
+                                                    <Link
+                                                        href="/violation"
+                                                        className="inline-flex items-center text-blue-700 dark:text-blue-400 hover:underline font-semibold text-xs"
+                                                    >
+                                                        <Eye className="w-3.5 h-3.5 mr-1" />
+                                                        Detail
+                                                    </Link>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
                 )}
             </div>
         </div>

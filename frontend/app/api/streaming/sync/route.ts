@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
 
     if (!session || session.role !== "superadmin") {
         return NextResponse.json(
-            { success: false, message: "Akses ditolak. Fitur sinkronisasi MediaMTX khusus untuk role superadmin." },
+            { success: false, message: "Akses ditolak. Fitur ini khusus untuk superadmin." },
             { status: 403 }
         );
     }
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
                 return NextResponse.json(
                     {
                         success: false,
-                        message: `Server MediaMTX tidak merespons di ${cleanBase} (Status HTTP: ${testRes.status}). Pastikan streaming server aktif.`,
+                        message: "Server streaming tidak merespons. Pastikan layanan streaming aktif.",
                     },
                     { status: 502 }
                 );
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
                 {
                     success: false,
-                    message: `Tidak dapat menghubungi streaming server MediaMTX di ${cleanBase}. Pastikan koneksi atau IP server MediaMTX dapat diakses.`,
+                    message: "Server streaming sedang tidak dapat dihubungi. Pastikan koneksi server aktif.",
                 },
                 { status: 502 }
             );
@@ -128,7 +128,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
                 {
                     success: false,
-                    message: "Tidak ada data kamera di database untuk disinkronkan ke MediaMTX.",
+                    message: "Belum ada data kamera untuk disinkronkan.",
                 },
                 { status: 400 }
             );
@@ -198,9 +198,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({
             success: true,
-            message: `Sinkronisasi berhasil! ${syncedCamerasCount} kamera (${syncedPathsCount} path streaming) dari database telah disinkronkan ke server MediaMTX.${
-                prunedPathsCount > 0 ? ` Menghapus ${prunedPathsCount} path usang di server streaming.` : ""
-            }`,
+            message: `Sinkronisasi berhasil. ${syncedCamerasCount} kamera telah diperbarui.`,
             synced_cameras: syncedCamerasCount,
             total_cameras: streams.length,
             synced_paths: syncedPathsCount,
@@ -210,7 +208,7 @@ export async function POST(request: NextRequest) {
     } catch (err: unknown) {
         console.error("POST /api/streaming/sync error:", err);
         return NextResponse.json(
-            { success: false, message: "Terjadi kesalahan sistem saat menyinkronkan data ke MediaMTX." },
+            { success: false, message: "Terjadi kesalahan saat menyinkronkan data kamera." },
             { status: 500 }
         );
     }

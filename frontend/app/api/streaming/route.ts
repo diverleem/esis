@@ -6,6 +6,7 @@ import { generateDualRtspPaths, parseRtspUrl, slugifyCameraName } from "@/utils/
 export const dynamic = "force-dynamic";
 
 const MEDIAMTX_CONFIG_URL = process.env.MEDIAMTX_CONFIG_URL || "https://config.ucim.my.id";
+const DEFAULT_STREAM_BASE_URL = "https://stream.ucim.my.id";
 
 function getSupabaseClient() {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -172,7 +173,11 @@ export async function GET(request: NextRequest) {
                             cam_path: cam.cam_path,
                             ecam_source: cam.ecam_source,
                             cam_source: cam.cam_source,
-                            hls_source: `https://fdxuqgcmfo.a.pinggy.link/${cam.ecam_path}`,
+                            server_id: null,
+                            server_name: "Server Utama PLT",
+                            server_base_url: DEFAULT_STREAM_BASE_URL,
+                            stream_url: `${DEFAULT_STREAM_BASE_URL}/${cam.ecam_path}/`,
+                            hls_source: `${DEFAULT_STREAM_BASE_URL}/${cam.ecam_path}`,
                         }));
 
                         return NextResponse.json({
@@ -180,7 +185,7 @@ export async function GET(request: NextRequest) {
                             streams: streamList,
                             db_connected: false,
                             db_table_missing: true,
-                            message: "Data streaming disatukan langsung dari MediaMTX Control API (Tabel Supabase belum dibuat).",
+                            message: "Data kamera dimuat dari server streaming.",
                         });
                     }
                 } catch {
@@ -191,10 +196,36 @@ export async function GET(request: NextRequest) {
             return NextResponse.json({ success: false, message: error.message }, { status: 500 });
         }
 
+        // Ambil daftar streaming server untuk mencocokkan base_url kamera
+        const { data: servers } = await supabase
+            .from("streaming_servers")
+            .select("id, name, base_url")
+            .order("id", { ascending: true });
+
+        const serverMap = new Map<number, { id: number; name: string; base_url: string }>();
+        for (const srv of servers || []) {
+            serverMap.set(Number(srv.id), {
+                id: Number(srv.id),
+                name: srv.name,
+                base_url: String(srv.base_url).replace(/\/+$/, ""),
+            });
+        }
+        const fallbackServer = (servers && servers[0])
+            ? {
+                  id: Number(servers[0].id),
+                  name: servers[0].name,
+                  base_url: String(servers[0].base_url).replace(/\/+$/, ""),
+              }
+            : { id: null as number | null, name: "Server Utama PLT", base_url: DEFAULT_STREAM_BASE_URL };
+
         // Jika data dari DB ada, format agar seragam
         const mappedStreams = (streams || []).map((s) => {
             const slug = slugifyCameraName(s.label);
             const ecam = s.ecam_path || `ecam_${slug}`;
+            const matchedServer = s.server_id ? serverMap.get(Number(s.server_id)) : undefined;
+            const activeServer = matchedServer || fallbackServer;
+            const cleanBase = activeServer.base_url.replace(/\/+$/, "");
+
             return {
                 id: s.id,
                 label: s.label,
@@ -207,7 +238,11 @@ export async function GET(request: NextRequest) {
                 cam_path: s.cam_path || `cam_${slug}`,
                 ecam_source: s.ecam_source || "",
                 cam_source: s.cam_source || "",
-                hls_source: s.hls_source || `https://fdxuqgcmfo.a.pinggy.link/${ecam}`,
+                server_id: s.server_id ?? activeServer.id,
+                server_name: activeServer.name,
+                server_base_url: cleanBase,
+                stream_url: `${cleanBase}/${ecam}/`,
+                hls_source: s.hls_source || `${cleanBase}/${ecam}`,
                 created_at: s.created_at,
                 updated_at: s.updated_at,
             };
@@ -246,6 +281,7 @@ export async function POST(request: NextRequest) {
             username_rtsp,
             password_rtsp,
             location_group = "Lantai 5 Gedung PLT",
+            server_id,
             ecam_path,
             cam_path,
             ecam_source,
@@ -261,6 +297,39 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        const supabase = getSupabaseClient();
+
+        // Tentukan streaming server yang dipakai
+        let resolvedServerId: number | null = null;
+        let resolvedBaseUrl = DEFAULT_STREAM_BASE_URL;
+        if (server_id !== undefined && server_id !== null && server_id !== "") {
+            const parsedServerId = Number(server_id);
+            const { data: srv } = await supabase
+                .from("streaming_servers")
+                .select("id, base_url")
+                .eq("id", parsedServerId)
+                .maybeSingle();
+            if (!srv) {
+                return NextResponse.json(
+                    { success: false, message: "Streaming server yang dipilih tidak ditemukan." },
+                    { status: 400 }
+                );
+            }
+            resolvedServerId = Number(srv.id);
+            resolvedBaseUrl = String(srv.base_url).replace(/\/+$/, "");
+        } else {
+            const { data: firstSrv } = await supabase
+                .from("streaming_servers")
+                .select("id, base_url")
+                .order("id", { ascending: true })
+                .limit(1)
+                .maybeSingle();
+            if (firstSrv) {
+                resolvedServerId = Number(firstSrv.id);
+                resolvedBaseUrl = String(firstSrv.base_url).replace(/\/+$/, "");
+            }
+        }
+
         // Bangun 2 path MediaMTX secara default (ecam ch 102 dan cam ch 101)
         const paths = generateDualRtspPaths(label, {
             ip: ip_address,
@@ -273,7 +342,7 @@ export async function POST(request: NextRequest) {
         const finalCamPath = (typeof cam_path === "string" && cam_path.trim()) ? cam_path.trim() : paths.camPath;
         const finalEcamSource = (typeof ecam_source === "string" && ecam_source.trim()) ? ecam_source.trim() : paths.ecamSource;
         const finalCamSource = (typeof cam_source === "string" && cam_source.trim()) ? cam_source.trim() : paths.camSource;
-        const finalHlsSource = (typeof hls_source === "string" && hls_source.trim()) ? hls_source.trim() : `https://fdxuqgcmfo.a.pinggy.link/${finalEcamPath}`;
+        const finalHlsSource = (typeof hls_source === "string" && hls_source.trim()) ? hls_source.trim() : `${resolvedBaseUrl}/${finalEcamPath}`;
 
         let ecamSynced = false;
         let camSynced = false;
@@ -284,10 +353,10 @@ export async function POST(request: NextRequest) {
             camSynced = await syncSingleMtxPath(finalCamPath, finalCamSource, "add");
         }
 
-        const supabase = getSupabaseClient();
         const insertPayload = {
             label: label.trim(),
             location_group: location_group.trim(),
+            server_id: resolvedServerId,
             ip_address: ip_address.trim(),
             port: paths.port,
             username_rtsp: username_rtsp ? username_rtsp.trim() : "",
@@ -319,7 +388,7 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json({
             success: true,
-            message: `Kamera "${label.trim()}" berhasil ditambahkan! Kedua stream (${paths.ecamPath} [Substream] & ${paths.camPath} [Mainstream AI]) telah tersimpan di database.`,
+            message: `Kamera "${label.trim()}" berhasil ditambahkan.`,
             stream: newStream,
             paths,
             mediamtx_synced: ecamSynced && camSynced,
@@ -355,6 +424,7 @@ export async function PATCH(request: NextRequest) {
             username_rtsp,
             password_rtsp,
             location_group,
+            server_id,
             ecam_path,
             cam_path,
             ecam_source,
@@ -377,6 +447,30 @@ export async function PATCH(request: NextRequest) {
         const currentPass = password_rtsp !== undefined ? password_rtsp : (existing?.password_rtsp || "");
         const currentGroup = location_group || existing?.location_group || "Lantai 5 Gedung PLT";
 
+        let resolvedServerId: number | null = existing?.server_id ? Number(existing.server_id) : null;
+        let resolvedBaseUrl = DEFAULT_STREAM_BASE_URL;
+
+        const targetServerId = server_id !== undefined && server_id !== null && server_id !== ""
+            ? Number(server_id)
+            : resolvedServerId;
+
+        if (targetServerId) {
+            const { data: srv } = await supabase
+                .from("streaming_servers")
+                .select("id, base_url")
+                .eq("id", targetServerId)
+                .maybeSingle();
+            if (srv) {
+                resolvedServerId = Number(srv.id);
+                resolvedBaseUrl = String(srv.base_url).replace(/\/+$/, "");
+            } else if (server_id !== undefined && server_id !== null && server_id !== "") {
+                return NextResponse.json(
+                    { success: false, message: "Streaming server yang dipilih tidak ditemukan." },
+                    { status: 400 }
+                );
+            }
+        }
+
         const paths = generateDualRtspPaths(currentLabel, {
             ip: currentIp,
             port: currentPort,
@@ -386,9 +480,9 @@ export async function PATCH(request: NextRequest) {
 
         const finalEcamPath = (typeof ecam_path === "string" && ecam_path.trim()) ? ecam_path.trim() : (existing?.ecam_path || paths.ecamPath);
         const finalCamPath = (typeof cam_path === "string" && cam_path.trim()) ? cam_path.trim() : (existing?.cam_path || paths.camPath);
-        const finalEcamSource = (typeof ecam_source === "string" && ecam_source.trim()) ? ecam_source.trim() : (existing?.ecam_source || paths.ecamSource);
-        const finalCamSource = (typeof cam_source === "string" && cam_source.trim()) ? cam_source.trim() : (existing?.cam_source || paths.camSource);
-        const finalHlsSource = (typeof hls_source === "string" && hls_source.trim()) ? hls_source.trim() : (existing?.hls_source || `https://fdxuqgcmfo.a.pinggy.link/${finalEcamPath}`);
+        const finalEcamSource = (typeof ecam_source === "string" && ecam_source.trim()) ? ecam_source.trim() : paths.ecamSource;
+        const finalCamSource = (typeof cam_source === "string" && cam_source.trim()) ? cam_source.trim() : paths.camSource;
+        const finalHlsSource = (typeof hls_source === "string" && hls_source.trim()) ? hls_source.trim() : `${resolvedBaseUrl}/${finalEcamPath}`;
 
         let ecamSynced = false;
         let camSynced = false;
@@ -409,6 +503,7 @@ export async function PATCH(request: NextRequest) {
         const updatePayload: Record<string, unknown> = {
             label: currentLabel.trim(),
             location_group: currentGroup,
+            server_id: resolvedServerId,
             ip_address: currentIp.trim(),
             port: paths.port,
             username_rtsp: currentUser ? currentUser.trim() : "",
@@ -434,7 +529,7 @@ export async function PATCH(request: NextRequest) {
 
         return NextResponse.json({
             success: true,
-            message: `Kamera "${currentLabel}" berhasil diperbarui beserta path MediaMTX (${paths.ecamPath} & ${paths.camPath}).`,
+            message: `Kamera "${currentLabel}" berhasil diperbarui.`,
             stream: updatedStream,
             mediamtx_synced: ecamSynced && camSynced,
         });
@@ -504,7 +599,7 @@ export async function DELETE(request: NextRequest) {
 
         return NextResponse.json({
             success: true,
-            message: `Kamera "${targetStream?.label || baseSlug}" dan kedua path MediaMTX (${ecamPath} & ${camPath}) berhasil dihapus.`,
+            message: `Kamera "${targetStream?.label || baseSlug}" berhasil dihapus.`,
             mediamtx_deleted: ecamDeleted && camDeleted,
         });
     } catch (err: unknown) {

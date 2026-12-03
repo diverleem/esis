@@ -1,25 +1,25 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { 
-    Search, 
-    CheckCircle2, 
-    Eye, 
-    Building2, 
-    X, 
-    Plus, 
-    UploadCloud, 
-    Loader2, 
-    MapPin, 
-    User, 
-    FileText, 
+import {
+    Search,
+    CheckCircle2,
+    Eye,
+    Building2,
+    X,
+    Plus,
+    UploadCloud,
+    Loader2,
+    MapPin,
+    User,
+    FileText,
     Printer,
-    Check, 
+    Check,
     ExternalLink,
     Camera,
     Trash2,
     RefreshCw,
-    AlertCircle
+    AlertCircle,
 } from "lucide-react";
 
 interface ViolationRecord {
@@ -72,78 +72,6 @@ const statusMap: Record<string, string> = {
     rejected: "Ditolak",
 };
 
-const initialViolations: ViolationRecord[] = [
-    {
-        id: "PLG-202610-001",
-        date: "13 Okt 2026",
-        time: "10:14 WIB",
-        location: "Lab Programming (Lt. 5)",
-        camera: "CAM_03",
-        confidence: "94%",
-        studentName: "Fulan A. Pratama",
-        studentId: "2021081023",
-        status: "pending",
-        statusLabel: "Menunggu Verifikasi",
-        notes: "Terdeteksi aktivitas merokok di deretan meja belakang lab.",
-    },
-    {
-        id: "PLG-202610-002",
-        date: "13 Okt 2026",
-        time: "08:45 WIB",
-        location: "Lab Sistem Digital (Lt. 5)",
-        camera: "CAM_01",
-        confidence: "92%",
-        studentName: "Ahmad R. Fauzi",
-        studentId: "2022081045",
-        status: "verified",
-        statusLabel: "Terverifikasi",
-        notes: "Terbukti merokok di ruang praktikum hardware.",
-        verifiedBy: "Admin",
-    },
-    {
-        id: "PLG-202610-003",
-        date: "12 Okt 2026",
-        time: "15:20 WIB",
-        location: "Lab Jaringan Komputer (Lt. 6)",
-        camera: "CAM_06",
-        confidence: "88%",
-        studentName: "Budi Santoso",
-        studentId: "2020081012",
-        status: "verified",
-        statusLabel: "Terverifikasi",
-        notes: "Pelanggaran di area server jaringan.",
-        verifiedBy: "Admin",
-    },
-    {
-        id: "PLG-202610-004",
-        date: "12 Okt 2026",
-        time: "11:05 WIB",
-        location: "Lab Multimedia 2 (Lt. 6)",
-        camera: "CAM_08",
-        confidence: "64%",
-        studentName: "Tidak Teridentifikasi",
-        studentId: "-",
-        status: "rejected",
-        statusLabel: "Ditolak",
-        notes: "Objek terdeteksi merupakan solder kerja elektronik.",
-        verifiedBy: "Admin",
-    },
-    {
-        id: "PLG-202610-005",
-        date: "11 Okt 2026",
-        time: "14:10 WIB",
-        location: "Lorong Lantai 5",
-        camera: "Temuan Lapangan",
-        confidence: "Temuan Lapangan",
-        studentName: "Dimas Saputra",
-        studentId: "2021081099",
-        status: "verified_staff",
-        statusLabel: "Terverifikasi",
-        notes: "Ditemukan merokok di area lorong gedung.",
-        verifiedBy: "Petugas",
-    }
-];
-
 const PREDEFINED_LOCATIONS = [
     "Lab Riset Lantai 5",
     "Lab Sistem Digital (Lt. 5)",
@@ -159,22 +87,27 @@ const PREDEFINED_LOCATIONS = [
     "Lainnya (Tulis Manual)",
 ];
 
-const isVerified = (status: string) => 
+const isVerified = (status: string) =>
     status === "verified" || status === "verified_staff" || status === "verified_sp1" || status === "verified_sp2";
 
 export default function ViolationPage() {
     const [records, setRecords] = useState<ViolationRecord[]>([]);
-    const [currentUser, setCurrentUser] = useState<{ id: string; username: string; role: string; name?: string } | null>(null);
+    const [loadingRecords, setLoadingRecords] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [currentUser, setCurrentUser] = useState<{ id: string; username: string; role: string; name?: string } | null>(
+        null
+    );
     const [searchQuery, setSearchQuery] = useState("");
     const [selectedStatus, setSelectedStatus] = useState<string>("all");
     const [selectedRecord, setSelectedRecord] = useState<ViolationRecord | null>(null);
     const [adminNotes, setAdminNotes] = useState("");
     const [isVerifyingSp, setIsVerifyingSp] = useState(false);
 
-    // Modal Tambah Pelanggaran Manual (Hanya Role Staff)
+    // Modal Tambah Pelanggaran Manual (Staff)
     const [isManualModalOpen, setIsManualModalOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [uploadProgressText, setUploadProgressText] = useState("");
+    const [manualFormError, setManualFormError] = useState<string | null>(null);
 
     // Form inputs
     const [formNIM, setFormNIM] = useState("");
@@ -184,18 +117,15 @@ export default function ViolationPage() {
     const [formCustomLocation, setFormCustomLocation] = useState("");
     const [formNotes, setFormNotes] = useState("");
 
-    // State Bukti Foto: MAKSIMAL 1 GAMBAR
     const [formImageFile, setFormImageFile] = useState<File | null>(null);
     const [formImagePreview, setFormImagePreview] = useState<string | null>(null);
 
-    // State Kamera Langsung (getUserMedia)
     const [isCameraActive, setIsCameraActive] = useState(false);
     const [cameraError, setCameraError] = useState<string | null>(null);
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const streamRef = useRef<MediaStream | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-    // Auto-complete Mahasiswa State
     const [studentSuggestions, setStudentSuggestions] = useState<
         Array<{
             student_id?: string;
@@ -208,11 +138,9 @@ export default function ViolationPage() {
     >([]);
     const [isSearchingStudent, setIsSearchingStudent] = useState(false);
 
-    // Role checks
     const isAdmin = currentUser?.role === "admin" || currentUser?.role === "superadmin";
     const isStaff = currentUser?.role === "staff";
 
-    // Load user login
     useEffect(() => {
         fetch("/api/auth/me")
             .then((res) => (res.ok ? res.json() : null))
@@ -224,18 +152,28 @@ export default function ViolationPage() {
             .catch(() => {});
     }, []);
 
-    // Load data violations from API
-    const loadViolations = useCallback(() => {
+    const loadViolations = useCallback((isInitial = false) => {
+        if (isInitial) {
+            setLoadingRecords(true);
+        }
         fetch("/api/violations")
-            .then((res) => (res.ok ? res.json() : null))
+            .then((res) => {
+                if (!res.ok) throw new Error("Gagal memuat data pelanggaran.");
+                return res.json();
+            })
             .then((data) => {
                 if (data?.success && Array.isArray(data.violations)) {
                     const mapped: ViolationRecord[] = data.violations.map((v: ApiViolation) => {
                         const dt = new Date(v.created_at);
-                        const dateStr = dt.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
-                        const timeStr = dt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
-                        
-                        let confLabel = "AI Detected";
+                        const dateStr = dt.toLocaleDateString("id-ID", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                        });
+                        const timeStr =
+                            dt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
+
+                        let confLabel = "Deteksi Kamera";
                         if (v.status === "verified_staff") {
                             confLabel = "Temuan Lapangan";
                         } else if (v.confidence_smoking != null) {
@@ -264,18 +202,28 @@ export default function ViolationPage() {
                         };
                     });
                     setRecords(mapped);
+                    setLoadError(null);
                 }
             })
-            .catch(() => {});
+            .catch((err: unknown) => {
+                if (isInitial) {
+                    setLoadError(err instanceof Error ? err.message : "Gagal memuat data pelanggaran.");
+                }
+            })
+            .finally(() => {
+                setLoadingRecords(false);
+            });
     }, []);
 
     useEffect(() => {
-        loadViolations();
-        const interval = setInterval(loadViolations, 4000);
-        return () => clearInterval(interval);
+        const timer = setTimeout(() => loadViolations(false), 0);
+        const interval = setInterval(() => loadViolations(false), 4000);
+        return () => {
+            clearTimeout(timer);
+            clearInterval(interval);
+        };
     }, [loadViolations]);
 
-    // Menghentikan stream kamera perangkat
     const stopCamera = useCallback(() => {
         if (streamRef.current) {
             streamRef.current.getTracks().forEach((track) => track.stop());
@@ -284,12 +232,33 @@ export default function ViolationPage() {
         setIsCameraActive(false);
     }, []);
 
-    // Membuka kamera perangkat langsung
+    const handleCloseModal = useCallback(() => {
+        stopCamera();
+        setCameraError(null);
+        setManualFormError(null);
+        setIsManualModalOpen(false);
+    }, [stopCamera]);
+
+    // Tutup modal dengan Escape (R-32)
+    useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                if (selectedRecord) {
+                    setSelectedRecord(null);
+                } else if (isManualModalOpen && !isSubmitting) {
+                    handleCloseModal();
+                }
+            }
+        };
+        document.addEventListener("keydown", handleKeyDown);
+        return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [selectedRecord, isManualModalOpen, isSubmitting, handleCloseModal]);
+
     const startCamera = async () => {
         setCameraError(null);
         try {
             if (!navigator.mediaDevices?.getUserMedia) {
-                throw new Error("Perangkat atau browser tidak mendukung fitur akses kamera langsung.");
+                throw new Error("Perangkat atau browser tidak mendukung akses kamera langsung.");
             }
             const stream = await navigator.mediaDevices.getUserMedia({
                 video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -301,13 +270,12 @@ export default function ViolationPage() {
             const errorMsg = err instanceof Error ? err.message : "Tidak dapat mengakses kamera.";
             setCameraError(
                 errorMsg.includes("Permission") || errorMsg.includes("NotAllowed")
-                    ? "Akses kamera ditolak. Harap izinkan akses kamera di peramban Anda."
+                    ? "Akses kamera ditolak. Izinkan akses kamera pada browser Anda."
                     : errorMsg
             );
         }
     };
 
-    // Sambungkan video stream saat state kamera aktif berubah
     useEffect(() => {
         if (isCameraActive && videoRef.current && streamRef.current) {
             videoRef.current.srcObject = streamRef.current;
@@ -315,13 +283,6 @@ export default function ViolationPage() {
         }
     }, [isCameraActive]);
 
-    const handleCloseModal = () => {
-        stopCamera();
-        setCameraError(null);
-        setIsManualModalOpen(false);
-    };
-
-    // Bersihkan track media saat komponen di-unmount
     useEffect(() => {
         return () => {
             if (streamRef.current) {
@@ -331,7 +292,6 @@ export default function ViolationPage() {
         };
     }, []);
 
-    // Mengambil foto snapshot dari video feed kamera (1 foto maksimal)
     const handleCapturePhoto = () => {
         if (!videoRef.current) return;
         const video = videoRef.current;
@@ -343,21 +303,22 @@ export default function ViolationPage() {
 
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-        canvas.toBlob((blob) => {
-            if (!blob) return;
-            const now = Date.now();
-            const file = new File([blob], `bukti_kamera_${now}.jpg`, { type: "image/jpeg" });
-            
-            // Simpan HANYA 1 foto (menggantikan foto lama jika ada)
-            setFormImageFile(file);
-            setFormImagePreview(URL.createObjectURL(blob));
-            stopCamera();
-        }, "image/jpeg", 0.85);
+        canvas.toBlob(
+            (blob) => {
+                if (!blob) return;
+                const now = Date.now();
+                const file = new File([blob], `bukti_kamera_${now}.jpg`, { type: "image/jpeg" });
+                setFormImageFile(file);
+                setFormImagePreview(URL.createObjectURL(blob));
+                stopCamera();
+            },
+            "image/jpeg",
+            0.85
+        );
     };
 
-    // Handler upload file gambar dari galeri/folder (maksimal 1 file saja)
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0]; // Hanya ambil 1 file pertama
+        const file = e.target.files?.[0];
         if (file) {
             setFormImageFile(file);
             const previewUrl = URL.createObjectURL(file);
@@ -367,7 +328,6 @@ export default function ViolationPage() {
         e.target.value = "";
     };
 
-    // Hapus foto yang sudah dipilih/diambil
     const handleRemovePhoto = () => {
         setFormImageFile(null);
         if (formImagePreview) {
@@ -376,7 +336,6 @@ export default function ViolationPage() {
         }
     };
 
-    // Pencarian Mahasiswa untuk autocomplete Form Staff
     const handleSearchMahasiswa = (query: string) => {
         setFormNIM(query);
         if (!query.trim() || query.trim().length < 2) {
@@ -416,34 +375,32 @@ export default function ViolationPage() {
         setStudentSuggestions([]);
     };
 
-    // Submit Laporan Pelanggaran Manual (Staff)
     const handleSubmitManual = async (e: React.FormEvent) => {
         e.preventDefault();
+        setManualFormError(null);
 
-        const finalLocation = formLocationOption === "Lainnya (Tulis Manual)" 
-            ? formCustomLocation.trim() 
-            : formLocationOption;
+        const finalLocation =
+            formLocationOption === "Lainnya (Tulis Manual)" ? formCustomLocation.trim() : formLocationOption;
 
         if (!finalLocation) {
-            alert("Pilih atau tuliskan lokasi kejadian.");
+            setManualFormError("Pilih atau tuliskan lokasi kejadian.");
             return;
         }
 
         if (!formStudentName.trim()) {
-            alert("Nama mahasiswa wajib diisi.");
+            setManualFormError("Nama mahasiswa wajib diisi.");
             return;
         }
 
         if (!formImageFile) {
-            alert("Harap ambil atau lampirkan 1 foto bukti kejadian.");
+            setManualFormError("Lampirkan 1 foto bukti kejadian.");
             return;
         }
 
         setIsSubmitting(true);
-        setUploadProgressText("Mengunggah foto bukti ke Cloudflare R2...");
+        setUploadProgressText("Mengunggah foto...");
 
         try {
-            // 1. Upload foto bukti ke Cloudflare R2
             const uploadFormData = new FormData();
             uploadFormData.append("file", formImageFile);
             uploadFormData.append("location", finalLocation);
@@ -455,19 +412,21 @@ export default function ViolationPage() {
 
             const uploadData = await uploadRes.json();
             if (!uploadRes.ok || !uploadData.success || !uploadData.url) {
-                throw new Error(uploadData.message || "Gagal mengunggah foto bukti ke Cloudflare R2.");
+                throw new Error(uploadData.message || "Gagal mengunggah foto bukti.");
             }
 
             const imageUrl = uploadData.url;
-
-            // 2. Simpan record pelanggaran dengan status langsung 'verified_staff'
-            setUploadProgressText("Menyimpan data pelanggaran...");
+            setUploadProgressText("Menyimpan laporan...");
 
             const staffReporterName = currentUser?.name || currentUser?.username || "Petugas";
 
             const postPayload = {
                 location: finalLocation,
-                location_group: finalLocation.includes("5") ? "Lantai 5" : finalLocation.includes("6") ? "Lantai 6" : "Gedung PLT",
+                location_group: finalLocation.includes("5")
+                    ? "Lantai 5"
+                    : finalLocation.includes("6")
+                    ? "Lantai 6"
+                    : "Gedung PLT",
                 evidence_image_url: imageUrl,
                 student_id: formNIM.trim() || undefined,
                 student_name: formStudentName.trim(),
@@ -488,7 +447,6 @@ export default function ViolationPage() {
                 throw new Error(violationData.message || "Gagal menyimpan data pelanggaran.");
             }
 
-            // Reset form
             setFormNIM("");
             setFormStudentName("");
             setFormDepartment("");
@@ -497,19 +455,15 @@ export default function ViolationPage() {
             setFormNotes("");
             handleRemovePhoto();
             handleCloseModal();
-
-            // Refresh tabel
-            loadViolations();
+            loadViolations(false);
         } catch (err: unknown) {
-            const errorMsg = err instanceof Error ? err.message : "Terjadi kesalahan saat memproses laporan.";
-            alert(`Gagal: ${errorMsg}`);
+            setManualFormError(err instanceof Error ? err.message : "Terjadi kesalahan saat menyimpan laporan.");
         } finally {
             setIsSubmitting(false);
             setUploadProgressText("");
         }
     };
 
-    // Evaluasi Admin (Hanya ACC atau Tolak)
     const handleVerifyAction = async (record: ViolationRecord, action: "acc" | "reject") => {
         const nextStatus = action === "acc" ? "verified" : "rejected";
         const adminName = currentUser?.name || currentUser?.username || "Admin";
@@ -530,22 +484,24 @@ export default function ViolationPage() {
             const data = await res.json();
             const updatedV = data?.violation;
 
-            setRecords(prev => prev.map(r => {
-                if (r.id === record.id) {
-                    return {
-                        ...r,
-                        status: nextStatus,
-                        statusLabel: nextStatus === "verified" ? "Terverifikasi" : "Ditolak",
-                        verifiedBy: adminName,
-                        notes: finalNotes || "-",
-                        sp_number: updatedV?.sp_number || r.sp_number,
-                        sp_file_url: updatedV?.sp_file_url || r.sp_file_url,
-                    };
-                }
-                return r;
-            }));
+            setRecords((prev) =>
+                prev.map((r) => {
+                    if (r.id === record.id) {
+                        return {
+                            ...r,
+                            status: nextStatus,
+                            statusLabel: nextStatus === "verified" ? "Terverifikasi" : "Ditolak",
+                            verifiedBy: adminName,
+                            notes: finalNotes || "-",
+                            sp_number: updatedV?.sp_number || r.sp_number,
+                            sp_file_url: updatedV?.sp_file_url || r.sp_file_url,
+                        };
+                    }
+                    return r;
+                })
+            );
         } catch {
-            // fallback offline
+            // fallback
         } finally {
             setIsVerifyingSp(false);
             setSelectedRecord(null);
@@ -553,16 +509,10 @@ export default function ViolationPage() {
         }
     };
 
-
-    // FILTER ATURAN VISIBILITAS:
-    // Jika role Staff: HANYA melihat pelanggaran yang telah terverifikasi.
-    // Jika role Admin / Superadmin: Melihat semua pelanggaran (pending, terverifikasi, ditolak).
-    const baseRecords = isStaff 
-        ? records.filter((r) => isVerified(r.status))
-        : records;
+    const baseRecords = isStaff ? records.filter((r) => isVerified(r.status)) : records;
 
     const filteredRecords = baseRecords.filter((item) => {
-        const matchesSearch = 
+        const matchesSearch =
             item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
             item.location.toLowerCase().includes(searchQuery.toLowerCase()) ||
             (item.studentName && item.studentName.toLowerCase().includes(searchQuery.toLowerCase())) ||
@@ -574,267 +524,379 @@ export default function ViolationPage() {
         return item.status === selectedStatus;
     });
 
-    const pendingCount = records.filter(r => r.status === "pending").length;
-    const verifiedCount = records.filter(r => isVerified(r.status)).length;
-    const rejectedCount = records.filter(r => r.status === "rejected").length;
+    const pendingCount = records.filter((r) => r.status === "pending").length;
+    const verifiedCount = records.filter((r) => isVerified(r.status)).length;
+    const rejectedCount = records.filter((r) => r.status === "rejected").length;
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-4 sm:space-y-5">
             {/* Header Halaman */}
-            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-5 shadow-2xs">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 sm:p-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                        <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                            Catatan Pelanggaran KTR
+                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+                            Catatan Pelanggaran
                         </h2>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            {isStaff 
-                                ? "Daftar pelanggaran kawasan tanpa rokok yang telah diverifikasi." 
-                                : "Pemantauan aktivitas merokok, verifikasi rekaman, dan penertiban berkas."}
+                        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
+                            {isStaff
+                                ? "Daftar pelanggaran yang telah diverifikasi."
+                                : "Tinjau laporan, verifikasi bukti, dan cetak surat peringatan."}
                         </p>
                     </div>
 
-                    {/* Tombol Tambah Pelanggaran Manual: HANYA UNTUK ROLE STAFF */}
                     {isStaff && (
-                        <div className="flex items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setIsManualModalOpen(true)}
-                                className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors"
-                            >
-                                <Plus className="w-4 h-4" />
-                                <span>+ Tambah Pelanggaran Manual</span>
-                            </button>
-                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setIsManualModalOpen(true)}
+                            className="min-h-[44px] inline-flex items-center justify-center space-x-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold transition-colors"
+                        >
+                            <Plus className="w-4 h-4" />
+                            <span>Tambah Laporan Manual</span>
+                        </button>
                     )}
                 </div>
             </div>
 
-            {/* Filter & Toolbar Pencarian */}
-            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4 shadow-2xs">
+            {/* Filter & Pencarian */}
+            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl p-4">
                 <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-                    {/* Input Pencarian */}
                     <div className="relative flex-1 max-w-md">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <Search className="w-4 h-4 text-slate-500 dark:text-slate-300 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Cari berdasarkan No. Berkas, Nama, NIM, atau Lokasi..."
-                            className="w-full pl-9 pr-3 py-2 bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 outline-none focus:border-blue-600 transition-all"
+                            placeholder="Cari nomor berkas, nama, NIM, atau lokasi..."
+                            aria-label="Cari catatan pelanggaran"
+                            className="w-full min-h-[42px] pl-9 pr-3 py-2 bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-slate-400 focus:border-blue-700"
                         />
                     </div>
 
-                    {/* Filter Status: Admin melihat semua tab, Staff hanya melihat tab terverifikasi */}
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <button
                             type="button"
                             onClick={() => setSelectedStatus("all")}
-                            className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
+                            className={`min-h-[38px] px-3 py-1.5 rounded-lg font-medium transition-colors ${
                                 selectedStatus === "all"
-                                    ? "bg-slate-800 dark:bg-neutral-700 text-white font-semibold"
-                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                                    ? "bg-slate-900 dark:bg-neutral-700 text-white font-semibold"
+                                    : "bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200"
                             }`}
                         >
                             Semua ({baseRecords.length})
                         </button>
 
-                        {/* Tab Menunggu Verifikasi & Ditolak HANYA muncul untuk Admin */}
                         {isAdmin && (
-                            <button
-                                type="button"
-                                onClick={() => setSelectedStatus("pending")}
-                                className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
-                                    selectedStatus === "pending"
-                                        ? "bg-amber-600 text-white font-semibold"
-                                        : "bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                                }`}
-                            >
-                                Menunggu Verifikasi ({pendingCount})
-                            </button>
-                        )}
-
-                        {isAdmin && (
-                            <button
-                                type="button"
-                                onClick={() => setSelectedStatus("verified")}
-                                className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
-                                    selectedStatus === "verified"
-                                        ? "bg-emerald-600 text-white font-semibold"
-                                        : "bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                                }`}
-                            >
-                                Terverifikasi ({verifiedCount})
-                            </button>
-                        )}
-
-                        {isAdmin && (
-                            <button
-                                type="button"
-                                onClick={() => setSelectedStatus("rejected")}
-                                className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
-                                    selectedStatus === "rejected"
-                                        ? "bg-slate-600 text-white font-semibold"
-                                        : "bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-slate-400 hover:text-slate-900"
-                                }`}
-                            >
-                                Ditolak ({rejectedCount})
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedStatus("pending")}
+                                    className={`min-h-[38px] px-3 py-1.5 rounded-lg font-medium transition-colors ${
+                                        selectedStatus === "pending"
+                                            ? "bg-amber-600 text-white font-semibold"
+                                            : "bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200"
+                                    }`}
+                                >
+                                    Menunggu ({pendingCount})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedStatus("verified")}
+                                    className={`min-h-[38px] px-3 py-1.5 rounded-lg font-medium transition-colors ${
+                                        selectedStatus === "verified"
+                                            ? "bg-emerald-700 text-white font-semibold"
+                                            : "bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200"
+                                    }`}
+                                >
+                                    Terverifikasi ({verifiedCount})
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedStatus("rejected")}
+                                    className={`min-h-[38px] px-3 py-1.5 rounded-lg font-medium transition-colors ${
+                                        selectedStatus === "rejected"
+                                            ? "bg-slate-700 text-white font-semibold"
+                                            : "bg-slate-100 dark:bg-neutral-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200"
+                                    }`}
+                                >
+                                    Ditolak ({rejectedCount})
+                                </button>
+                            </>
                         )}
                     </div>
                 </div>
             </div>
 
-            {/* Tabel Data Berkas Pelanggaran */}
-            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl overflow-hidden shadow-2xs">
-                {filteredRecords.length === 0 ? (
-                    <div className="py-16 text-center text-slate-400">
-                        <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-emerald-500" />
-                        <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+            {/* Daftar Berkas (Reflow Kartu di HP, Tabel di Desktop) */}
+            <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl overflow-hidden">
+                {loadingRecords ? (
+                    <div className="py-16 text-center text-slate-600 dark:text-slate-300 text-xs">
+                        <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-blue-700 dark:text-blue-400" />
+                        <span>Memuat catatan pelanggaran...</span>
+                    </div>
+                ) : loadError ? (
+                    <div className="py-14 px-4 text-center space-y-3">
+                        <AlertCircle className="w-8 h-8 text-rose-600 dark:text-rose-400 mx-auto" />
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white">{loadError}</p>
+                        <button
+                            type="button"
+                            onClick={() => loadViolations(true)}
+                            className="min-h-[44px] px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold rounded-lg"
+                        >
+                            Muat Ulang
+                        </button>
+                    </div>
+                ) : filteredRecords.length === 0 ? (
+                    <div className="py-16 px-4 text-center text-slate-600 dark:text-slate-300">
+                        <CheckCircle2 className="w-10 h-10 mx-auto mb-2 text-emerald-600 dark:text-emerald-400" />
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-white">
                             Tidak Ada Data Pelanggaran
                         </h4>
-                        <p className="text-xs text-slate-400 mt-1">
-                            {isStaff 
-                                ? "Belum ada catatan pelanggaran yang terverifikasi." 
-                                : "Sesuaikan kata kunci pencarian atau filter status untuk melihat data lain."}
+                        <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                            {isStaff
+                                ? "Belum ada catatan pelanggaran yang terverifikasi."
+                                : "Ubah kata kunci pencarian atau filter status untuk melihat data lain."}
                         </p>
                     </div>
                 ) : (
-                    <div className="overflow-x-auto -mx-1 sm:mx-0">
-                        <table className="w-full text-left text-xs min-w-[720px]">
-                            <thead className="bg-slate-50 dark:bg-neutral-800/60 border-b border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-slate-300 font-semibold">
-                                <tr>
-                                    <th className="py-3 px-4">No. Berkas</th>
-                                    <th className="py-3 px-3">Waktu & Tanggal</th>
-                                    <th className="py-3 px-3">Lokasi Kejadian</th>
-                                    <th className="py-3 px-3">Keterangan Sumber</th>
-                                    <th className="py-3 px-3">Identitas Pelanggar</th>
-                                    <th className="py-3 px-3">Status</th>
-                                    <th className="py-3 px-4 text-right">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-neutral-800">
-                                {filteredRecords.map((item) => (
-                                    <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-neutral-800/40 transition-colors">
-                                        <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white">
-                                            {item.id}
-                                        </td>
-                                        <td className="py-3.5 px-3">
-                                            <p className="font-medium text-slate-800 dark:text-slate-200">{item.time}</p>
-                                            <span className="text-[11px] text-slate-400">{item.date}</span>
-                                        </td>
-                                        <td className="py-3.5 px-3">
-                                            <p className="font-semibold text-slate-800 dark:text-slate-200">{item.location}</p>
-                                            <span className="text-[10px] text-slate-400">{item.camera}</span>
-                                        </td>
-                                        <td className="py-3.5 px-3">
-                                            <span className="font-mono text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-neutral-800 px-2 py-0.5 rounded border border-slate-200 dark:border-neutral-700">
-                                                {item.confidence}
+                    <>
+                        {/* Tampilan Kartu Mobile (< md) */}
+                        <div className="divide-y divide-slate-200 dark:divide-neutral-800 md:hidden">
+                            {filteredRecords.map((item) => (
+                                <div key={item.id} className="p-4 space-y-2.5 text-xs">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                                {item.id}
                                             </span>
-                                        </td>
-                                        <td className="py-3.5 px-3">
-                                            <p className="font-medium text-slate-800 dark:text-slate-200">{item.studentName || "Belum Terdata"}</p>
-                                            <span className="text-[11px] font-mono text-slate-400">NIM: {item.studentId || "-"}</span>
-                                        </td>
-                                        <td className="py-3.5 px-3">
-                                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                                            <p className="text-slate-600 dark:text-slate-300 mt-0.5">
+                                                {item.date}, {item.time}
+                                            </p>
+                                        </div>
+                                        <span
+                                            className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold shrink-0 ${
                                                 item.status === "pending"
-                                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                                                    ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
                                                     : isVerified(item.status)
-                                                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                                                    : "bg-slate-200 text-slate-700 dark:bg-neutral-800 dark:text-slate-400"
-                                            }`}>
-                                                {isVerified(item.status) && <Check className="w-3 h-3 mr-1 shrink-0" />}
-                                                {item.statusLabel}
+                                                    ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                    : "bg-slate-200 text-slate-800 dark:bg-neutral-800 dark:text-slate-300"
+                                            }`}
+                                        >
+                                            {isVerified(item.status) && <Check className="w-3 h-3 mr-1 shrink-0" />}
+                                            {item.statusLabel}
+                                        </span>
+                                    </div>
+
+                                    <div className="space-y-0.5">
+                                        <p className="font-semibold text-slate-900 dark:text-white">{item.location}</p>
+                                        <p className="text-slate-700 dark:text-slate-200">
+                                            {item.studentName || "Belum terdata"}{" "}
+                                            <span className="font-mono text-slate-600 dark:text-slate-300">
+                                                (NIM: {item.studentId || "-"})
                                             </span>
-                                        </td>
-                                        <td className="py-3.5 px-4 text-right">
-                                            <div className="flex items-center justify-end space-x-1.5">
-                                                {(isVerified(item.status) || item.sp_file_url) && (
-                                                    <a
-                                                        href={`/api/violations/sp-preview?id=${item.id}`}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        title={`Buka / Cetak Surat Peringatan Resmi (${item.sp_number || "Format Word"})`}
-                                                        className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/50 text-blue-700 dark:text-blue-300 rounded-lg font-medium text-xs transition-colors border border-blue-200 dark:border-blue-800/80 inline-flex items-center space-x-1"
-                                                    >
-                                                        <Printer className="w-3.5 h-3.5" />
-                                                        <span className="hidden sm:inline">Cetak SP</span>
-                                                    </a>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedRecord(item);
-                                                        setAdminNotes(item.status === "pending" ? "" : (item.notes !== "-" ? item.notes : ""));
-                                                    }}
-                                                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-slate-700 dark:text-slate-200 rounded-lg font-medium text-xs transition-colors border border-slate-200 dark:border-neutral-700 inline-flex items-center space-x-1"
-                                                >
-                                                    <Eye className="w-3.5 h-3.5" />
-                                                    <span>Detail</span>
-                                                </button>
-                                            </div>
-                                        </td>
+                                        </p>
+                                    </div>
+
+                                    <div className="flex items-center justify-end gap-2 pt-1">
+                                        {(isVerified(item.status) || item.sp_file_url) && (
+                                            <a
+                                                href={`/api/violations/sp-preview?id=${item.id}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="min-h-[40px] px-3 py-1.5 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-200 rounded-lg font-semibold text-xs border border-blue-200 dark:border-blue-800 inline-flex items-center space-x-1.5"
+                                            >
+                                                <Printer className="w-3.5 h-3.5" />
+                                                <span>Cetak SP</span>
+                                            </a>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedRecord(item);
+                                                setAdminNotes(
+                                                    item.status === "pending" ? "" : item.notes !== "-" ? item.notes : ""
+                                                );
+                                            }}
+                                            className="min-h-[40px] px-3.5 py-1.5 bg-slate-100 dark:bg-neutral-800 text-slate-800 dark:text-slate-100 rounded-lg font-semibold text-xs border border-slate-200 dark:border-neutral-700 inline-flex items-center space-x-1.5"
+                                        >
+                                            <Eye className="w-3.5 h-3.5" />
+                                            <span>Detail</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        {/* Tampilan Tabel Desktop (>= md) */}
+                        <div className="hidden md:block overflow-x-auto">
+                            <table className="w-full text-left text-xs">
+                                <thead className="bg-slate-50 dark:bg-neutral-800/60 border-b border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-slate-200 font-semibold">
+                                    <tr>
+                                        <th className="py-3 px-4">No. Berkas</th>
+                                        <th className="py-3 px-3">Waktu</th>
+                                        <th className="py-3 px-3">Lokasi</th>
+                                        <th className="py-3 px-3">Sumber</th>
+                                        <th className="py-3 px-3">Pelanggar</th>
+                                        <th className="py-3 px-3">Status</th>
+                                        <th className="py-3 px-4 text-right">Aksi</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 dark:divide-neutral-800">
+                                    {filteredRecords.map((item) => (
+                                        <tr
+                                            key={item.id}
+                                            className="hover:bg-slate-50 dark:hover:bg-neutral-800/40 transition-colors"
+                                        >
+                                            <td className="py-3.5 px-4 font-mono font-bold text-slate-900 dark:text-white">
+                                                {item.id}
+                                            </td>
+                                            <td className="py-3.5 px-3">
+                                                <p className="font-medium text-slate-900 dark:text-slate-100">
+                                                    {item.time}
+                                                </p>
+                                                <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                                                    {item.date}
+                                                </span>
+                                            </td>
+                                            <td className="py-3.5 px-3">
+                                                <p className="font-semibold text-slate-900 dark:text-slate-100">
+                                                    {item.location}
+                                                </p>
+                                                <span className="text-[11px] text-slate-600 dark:text-slate-300">
+                                                    {item.camera}
+                                                </span>
+                                            </td>
+                                            <td className="py-3.5 px-3">
+                                                <span className="font-mono text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-neutral-800 px-2 py-0.5 rounded border border-slate-200 dark:border-neutral-700">
+                                                    {item.confidence}
+                                                </span>
+                                            </td>
+                                            <td className="py-3.5 px-3">
+                                                <p className="font-medium text-slate-900 dark:text-slate-100">
+                                                    {item.studentName || "Belum Terdata"}
+                                                </p>
+                                                <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300">
+                                                    NIM: {item.studentId || "-"}
+                                                </span>
+                                            </td>
+                                            <td className="py-3.5 px-3">
+                                                <span
+                                                    className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-semibold ${
+                                                        item.status === "pending"
+                                                            ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
+                                                            : isVerified(item.status)
+                                                            ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                                                            : "bg-slate-200 text-slate-800 dark:bg-neutral-800 dark:text-slate-300"
+                                                    }`}
+                                                >
+                                                    {isVerified(item.status) && (
+                                                        <Check className="w-3 h-3 mr-1 shrink-0" />
+                                                    )}
+                                                    {item.statusLabel}
+                                                </span>
+                                            </td>
+                                            <td className="py-3.5 px-4 text-right">
+                                                <div className="flex items-center justify-end space-x-1.5">
+                                                    {(isVerified(item.status) || item.sp_file_url) && (
+                                                        <a
+                                                            href={`/api/violations/sp-preview?id=${item.id}`}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            title={`Cetak Surat Peringatan (${item.sp_number || "SP"})`}
+                                                            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/50 dark:hover:bg-blue-900/50 text-blue-800 dark:text-blue-200 rounded-lg font-medium text-xs transition-colors border border-blue-200 dark:border-blue-800/80 inline-flex items-center space-x-1"
+                                                        >
+                                                            <Printer className="w-3.5 h-3.5" />
+                                                            <span>Cetak SP</span>
+                                                        </a>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setSelectedRecord(item);
+                                                            setAdminNotes(
+                                                                item.status === "pending"
+                                                                    ? ""
+                                                                    : item.notes !== "-"
+                                                                    ? item.notes
+                                                                    : ""
+                                                            );
+                                                        }}
+                                                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-slate-800 dark:text-slate-100 rounded-lg font-medium text-xs transition-colors border border-slate-200 dark:border-neutral-700 inline-flex items-center space-x-1"
+                                                    >
+                                                        <Eye className="w-3.5 h-3.5" />
+                                                        <span>Detail</span>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
                 )}
             </div>
 
-            {/* Modal Detail Berkas & Aksi Evaluasi Admin */}
+            {/* Modal Detail Berkas */}
             {selectedRecord && (
-                <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-                    <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl relative animate-in zoom-in-95 duration-150 my-auto">
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="detail-modal-title"
+                    className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+                    onClick={() => setSelectedRecord(null)}
+                >
+                    <div
+                        className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl max-w-xl w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-xl relative my-auto"
+                        onClick={(e) => e.stopPropagation()}
+                    >
                         <button
                             type="button"
                             aria-label="Tutup modal"
                             onClick={() => setSelectedRecord(null)}
-                            className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                            className="absolute top-3 right-3 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-neutral-800 rounded-lg"
                         >
                             <X className="w-5 h-5" />
                         </button>
 
-                        <div className="mb-4">
-                            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                        <div className="mb-4 pr-10">
+                            <h3 id="detail-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
                                 Berkas {selectedRecord.id}
                             </h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
-                                {selectedRecord.location} • {selectedRecord.date} {selectedRecord.time}
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                                {selectedRecord.location} - {selectedRecord.date} {selectedRecord.time}
                             </p>
                         </div>
 
-                        {/* Snapshot Bukti Foto */}
+                        {/* Snapshot Bukti */}
                         <div className="bg-neutral-950 rounded-lg p-2 text-center border border-neutral-800 mb-4">
-                            <div className="aspect-video w-full bg-neutral-900 rounded flex flex-col items-center justify-center text-slate-400 border border-neutral-800 relative overflow-hidden group">
+                            <div className="aspect-video w-full bg-neutral-900 rounded flex flex-col items-center justify-center text-slate-300 border border-neutral-800 relative overflow-hidden">
                                 {selectedRecord.evidence_image_url ? (
                                     <>
                                         {/* eslint-disable-next-line @next/next/no-img-element */}
                                         <img
                                             src={selectedRecord.evidence_image_url}
                                             alt="Bukti Pelanggaran"
-                                            className="w-full h-full object-contain bg-black/90"
+                                            className="w-full h-full object-contain bg-black"
                                         />
                                         <a
                                             href={selectedRecord.evidence_image_url}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="absolute bottom-2 right-2 px-2.5 py-1 bg-black/75 hover:bg-black text-white text-[10px] rounded inline-flex items-center space-x-1 transition-all opacity-80 group-hover:opacity-100"
+                                            className="absolute bottom-2 right-2 min-h-[34px] px-2.5 py-1 bg-black/85 hover:bg-black text-white text-[11px] rounded inline-flex items-center space-x-1"
                                         >
                                             <ExternalLink className="w-3 h-3" />
-                                            <span>Lihat Gambar Penuh</span>
+                                            <span>Lihat Penuh</span>
                                         </a>
                                     </>
                                 ) : (
                                     <>
-                                        <Building2 className="w-10 h-10 mb-2 opacity-40 text-slate-400" />
+                                        <Building2 className="w-10 h-10 mb-2 text-slate-400" />
                                         <span className="text-xs font-mono text-slate-300">
                                             {selectedRecord.camera}
                                         </span>
                                     </>
                                 )}
-                                <div className="absolute top-2 left-2 bg-black/80 px-2 py-0.5 rounded text-[10px] font-mono text-emerald-400">
+                                <div className="absolute top-2 left-2 bg-black/85 px-2 py-0.5 rounded text-[11px] font-mono text-emerald-300">
                                     {selectedRecord.time}
                                 </div>
                             </div>
@@ -842,58 +904,64 @@ export default function ViolationPage() {
 
                         {/* Rincian Berkas */}
                         <div className="space-y-2 text-xs border-t border-slate-100 dark:border-neutral-800 pt-3">
-                            <div className="flex justify-between py-1 border-b border-slate-100 dark:border-neutral-800/60">
-                                <span className="text-slate-500">Pelanggar:</span>
-                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                            <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-4 py-1.5 border-b border-slate-100 dark:border-neutral-800/60">
+                                <span className="text-slate-600 dark:text-slate-300">Pelanggar:</span>
+                                <span className="font-semibold text-slate-900 dark:text-white sm:text-right">
                                     {selectedRecord.studentName} ({selectedRecord.studentId})
-                                    {selectedRecord.studentDepartment ? ` • ${selectedRecord.studentDepartment}` : ""}
+                                    {selectedRecord.studentDepartment ? ` - ${selectedRecord.studentDepartment}` : ""}
                                 </span>
                             </div>
-                            <div className="flex justify-between py-1 border-b border-slate-100 dark:border-neutral-800/60">
-                                <span className="text-slate-500">Status:</span>
-                                <span className={`font-semibold ${
-                                    isVerified(selectedRecord.status)
-                                        ? "text-emerald-600 dark:text-emerald-400"
-                                        : selectedRecord.status === "pending"
-                                        ? "text-amber-600 dark:text-amber-400"
-                                        : "text-slate-600 dark:text-slate-400"
-                                }`}>
+                            <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-4 py-1.5 border-b border-slate-100 dark:border-neutral-800/60">
+                                <span className="text-slate-600 dark:text-slate-300">Status:</span>
+                                <span
+                                    className={`font-semibold ${
+                                        isVerified(selectedRecord.status)
+                                            ? "text-emerald-700 dark:text-emerald-400"
+                                            : selectedRecord.status === "pending"
+                                            ? "text-amber-700 dark:text-amber-400"
+                                            : "text-slate-700 dark:text-slate-300"
+                                    }`}
+                                >
                                     {selectedRecord.statusLabel}
                                 </span>
                             </div>
                             {selectedRecord.verifiedBy && (
-                                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-neutral-800/60">
-                                    <span className="text-slate-500">Diverifikasi Oleh:</span>
-                                    <span className="font-medium text-slate-800 dark:text-slate-200">
+                                <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-4 py-1.5 border-b border-slate-100 dark:border-neutral-800/60">
+                                    <span className="text-slate-600 dark:text-slate-300">Diverifikasi Oleh:</span>
+                                    <span className="font-medium text-slate-900 dark:text-white">
                                         {selectedRecord.verifiedBy}
                                     </span>
                                 </div>
                             )}
 
-                            {/* Surat Peringatan (SP) Section */}
                             {selectedRecord.sp_number && (
-                                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-neutral-800/60">
-                                    <span className="text-slate-500">Nomor SP:</span>
-                                    <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
+                                <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-4 py-1.5 border-b border-slate-100 dark:border-neutral-800/60">
+                                    <span className="text-slate-600 dark:text-slate-300">Nomor SP:</span>
+                                    <span className="font-mono font-bold text-blue-700 dark:text-blue-400">
                                         {selectedRecord.sp_number}
                                     </span>
                                 </div>
                             )}
-                            {isVerified(selectedRecord.status) ? (
-                                <div className="flex items-center justify-between py-2.5 border-b border-slate-100 dark:border-neutral-800/60 bg-blue-50/70 dark:bg-blue-950/30 px-3 rounded-lg my-1.5 border border-blue-200/80 dark:border-blue-900/60">
+
+                            {isVerified(selectedRecord.status) && (
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5 bg-blue-50/70 dark:bg-blue-950/30 px-3 rounded-lg my-1.5 border border-blue-200 dark:border-blue-900/60">
                                     <div className="flex items-center space-x-2">
-                                        <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                                        <FileText className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0" />
                                         <div>
-                                            <p className="font-semibold text-slate-900 dark:text-slate-100 text-xs">Surat Peringatan Resmi (Format Word)</p>
-                                            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">Template Resmi FST UIN Jakarta</p>
+                                            <p className="font-semibold text-slate-900 dark:text-slate-100 text-xs">
+                                                Surat Peringatan Resmi
+                                            </p>
+                                            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                                                Dokumen FST UIN Jakarta
+                                            </p>
                                         </div>
                                     </div>
-                                    <div className="flex items-center space-x-1.5">
+                                    <div className="flex items-center gap-2">
                                         <a
                                             href={`/api/violations/sp-preview?id=${selectedRecord.id}&print=1`}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="inline-flex items-center space-x-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors shrink-0"
+                                            className="min-h-[38px] inline-flex items-center justify-center space-x-1.5 px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold transition-colors shrink-0"
                                         >
                                             <Printer className="w-3.5 h-3.5" />
                                             <span>Cetak PDF</span>
@@ -902,53 +970,52 @@ export default function ViolationPage() {
                                             href={`/api/violations/sp-preview?id=${selectedRecord.id}`}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-white dark:bg-neutral-800 hover:bg-slate-100 dark:hover:bg-neutral-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs font-medium transition-colors shrink-0"
+                                            className="min-h-[38px] inline-flex items-center justify-center space-x-1 px-3 py-1.5 bg-white dark:bg-neutral-800 hover:bg-slate-100 dark:hover:bg-neutral-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs font-medium transition-colors shrink-0"
                                         >
                                             <Eye className="w-3.5 h-3.5" />
                                             <span>Lihat</span>
                                         </a>
                                     </div>
                                 </div>
-                            ) : null}
+                            )}
+
                             <div className="py-1">
-                                <label className="text-slate-500 font-medium block mb-1 flex items-center justify-between">
-                                    <span>Catatan:</span>
-                                    {isAdmin && selectedRecord.status === "pending" && (
-                                        <span className="text-[10px] text-slate-400 font-normal">
-                                            (Dikosongkan dari AI — Anda dapat mengisi catatan sebelum validasi atau tolak)
-                                        </span>
-                                    )}
+                                <label
+                                    htmlFor="admin-notes"
+                                    className="text-slate-700 dark:text-slate-200 font-medium block mb-1"
+                                >
+                                    Catatan
                                 </label>
                                 {isAdmin && selectedRecord.status === "pending" ? (
                                     <textarea
+                                        id="admin-notes"
                                         value={adminNotes}
                                         onChange={(e) => setAdminNotes(e.target.value)}
-                                        placeholder="Tulis catatan evaluasi di sini (opsional)..."
+                                        placeholder="Tulis catatan evaluasi (opsional)..."
                                         rows={3}
-                                        className="w-full p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 text-slate-800 dark:text-slate-200 placeholder:text-slate-400 text-xs outline-none focus:border-blue-600 transition-all resize-none"
+                                        className="w-full p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-800 border border-slate-300 dark:border-neutral-700 text-slate-900 dark:text-white placeholder:text-slate-500 text-xs focus:border-blue-700 resize-none"
                                     />
                                 ) : (
-                                    <p className="p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-800 text-slate-700 dark:text-slate-300">
+                                    <p className="p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-800 text-slate-800 dark:text-slate-200">
                                         {selectedRecord.notes || "-"}
                                     </p>
                                 )}
                             </div>
                         </div>
 
-                        {/* Area Aksi Evaluasi */}
-                        <div className="mt-5 pt-3 border-t border-slate-100 dark:border-neutral-800 flex items-center justify-between">
-                            {/* Tombol Evaluasi (HANYA MUNCUL JIKA ADMIN & STATUS PENDING) */}
+                        {/* Area Aksi */}
+                        <div className="mt-5 pt-3 border-t border-slate-100 dark:border-neutral-800 flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2">
                             {isAdmin && selectedRecord.status === "pending" ? (
                                 <>
-                                    <span className="text-[11px] text-slate-400">
+                                    <span className="text-xs text-slate-600 dark:text-slate-300 hidden sm:inline">
                                         Evaluasi Berkas
                                     </span>
-                                    <div className="flex items-center space-x-2">
+                                    <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
                                         <button
                                             type="button"
                                             disabled={isVerifyingSp}
                                             onClick={() => handleVerifyAction(selectedRecord, "reject")}
-                                            className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 disabled:opacity-50 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-lg transition-colors"
+                                            className="min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 disabled:opacity-50 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-lg transition-colors"
                                         >
                                             Tolak
                                         </button>
@@ -956,10 +1023,10 @@ export default function ViolationPage() {
                                             type="button"
                                             disabled={isVerifyingSp}
                                             onClick={() => handleVerifyAction(selectedRecord, "acc")}
-                                            className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors shadow-2xs inline-flex items-center space-x-1.5"
+                                            className="min-h-[44px] px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors inline-flex items-center justify-center space-x-1.5"
                                         >
                                             {isVerifyingSp && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                            <span>{isVerifyingSp ? "Memvalidasi & Membuat SP..." : "ACC Pelanggaran"}</span>
+                                            <span>{isVerifyingSp ? "Memproses..." : "ACC Pelanggaran"}</span>
                                         </button>
                                     </div>
                                 </>
@@ -968,7 +1035,7 @@ export default function ViolationPage() {
                                     <button
                                         type="button"
                                         onClick={() => setSelectedRecord(null)}
-                                        className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-slate-700 dark:text-slate-300 text-xs font-semibold rounded-lg transition-colors"
+                                        className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-lg transition-colors"
                                     >
                                         Tutup
                                     </button>
@@ -979,56 +1046,73 @@ export default function ViolationPage() {
                 </div>
             )}
 
-            {/* Modal Input Pelanggaran Manual (Khusus Role Staff) */}
+            {/* Modal Input Pelanggaran Manual (Staff) */}
             {isStaff && isManualModalOpen && (
-                <div className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-3 sm:p-4 backdrop-blur-xs overflow-y-auto">
-                    <div className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-2xl relative animate-in zoom-in-95 duration-150 my-auto">
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="manual-modal-title"
+                    className="fixed inset-0 bg-black/60 z-[60] flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+                    onClick={() => !isSubmitting && handleCloseModal()}
+                >
+                    <div
+                        className="bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-xl relative my-auto"
+                        onClick={(e) => e.stopPropagation()}
+                    >
                         <button
                             type="button"
                             aria-label="Tutup modal"
                             disabled={isSubmitting}
                             onClick={handleCloseModal}
-                            className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1"
+                            className="absolute top-3 right-3 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-neutral-800 rounded-lg"
                         >
                             <X className="w-5 h-5" />
                         </button>
 
-                        <div className="mb-4">
-                            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                                Tambah Pelanggaran Manual
+                        <div className="mb-4 pr-10">
+                            <h3 id="manual-modal-title" className="text-base font-bold text-slate-900 dark:text-white">
+                                Tambah Laporan Manual
                             </h3>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
-                                Catat temuan pelanggaran langsung di area kampus.
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                                Catat temuan pelanggaran langsung di lokasi.
                             </p>
                         </div>
 
+                        {manualFormError && (
+                            <div
+                                role="alert"
+                                className="mb-4 p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-900 dark:text-rose-200 text-xs flex items-start space-x-2"
+                            >
+                                <AlertCircle className="w-4 h-4 shrink-0 text-rose-700 dark:text-rose-400 mt-0.5" />
+                                <span>{manualFormError}</span>
+                            </div>
+                        )}
+
                         <form onSubmit={handleSubmitManual} className="space-y-4 text-xs">
-                            {/* Data Diri Pelanggar */}
                             <div className="space-y-3 bg-slate-50 dark:bg-neutral-800/60 p-3.5 rounded-lg border border-slate-200 dark:border-neutral-700">
-                                <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                                    <User className="w-3.5 h-3.5 text-blue-600" />
+                                <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                    <User className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
                                     <span>Identitas Mahasiswa</span>
                                 </span>
 
-                                {/* Input NIM & Auto-suggest */}
                                 <div className="relative">
-                                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="manual-nim" className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                                         NIM Mahasiswa
                                     </label>
                                     <input
+                                        id="manual-nim"
                                         type="text"
                                         value={formNIM}
                                         onChange={(e) => handleSearchMahasiswa(e.target.value)}
                                         placeholder="Ketik NIM untuk mencari..."
-                                        className="w-full px-3 py-2 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-lg outline-none focus:border-blue-600 text-slate-800 dark:text-slate-200 text-xs"
+                                        className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 rounded-lg focus:border-blue-700 text-slate-900 dark:text-white text-xs"
                                     />
                                     {isSearchingStudent && (
-                                        <div className="absolute right-3 top-7">
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-400" />
+                                        <div className="absolute right-3 top-9">
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />
                                         </div>
                                     )}
 
-                                    {/* Hasil Pencarian Mahasiswa Dropdown */}
                                     {studentSuggestions.length > 0 && (
                                         <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg shadow-lg z-20 max-h-44 overflow-y-auto">
                                             {studentSuggestions.map((s, idx) => (
@@ -1036,56 +1120,62 @@ export default function ViolationPage() {
                                                     key={s.student_id || s.nim || idx}
                                                     type="button"
                                                     onClick={() => handleSelectStudent(s)}
-                                                    className="w-full text-left px-3 py-2 hover:bg-blue-50 dark:hover:bg-blue-950/40 border-b border-slate-100 dark:border-neutral-700/60 last:border-b-0 transition-colors"
+                                                    className="w-full min-h-[44px] text-left px-3 py-2 hover:bg-blue-50 dark:hover:bg-blue-950/40 border-b border-slate-100 dark:border-neutral-700/60 last:border-b-0 transition-colors"
                                                 >
-                                                    <p className="font-semibold text-slate-800 dark:text-slate-200">{s.full_name || s.nama_lengkap}</p>
-                                                    <p className="text-[10px] text-slate-400 font-mono">NIM: {s.student_id || s.nim} • {s.department || s.jurusan}</p>
+                                                    <p className="font-semibold text-slate-900 dark:text-white">
+                                                        {s.full_name || s.nama_lengkap}
+                                                    </p>
+                                                    <p className="text-[11px] text-slate-600 dark:text-slate-300 font-mono">
+                                                        NIM: {s.student_id || s.nim} - {s.department || s.jurusan}
+                                                    </p>
                                                 </button>
                                             ))}
                                         </div>
                                     )}
                                 </div>
 
-                                {/* Nama Lengkap */}
                                 <div>
-                                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                                        Nama Lengkap <span className="text-rose-500">*</span>
+                                    <label htmlFor="manual-name" className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
+                                        Nama Lengkap <span className="text-rose-600">*</span>
                                     </label>
                                     <input
+                                        id="manual-name"
                                         type="text"
                                         required
                                         value={formStudentName}
                                         onChange={(e) => setFormStudentName(e.target.value)}
                                         placeholder="Nama mahasiswa"
-                                        className="w-full px-3 py-2 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-lg outline-none focus:border-blue-600 text-slate-800 dark:text-slate-200 text-xs"
+                                        className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 rounded-lg focus:border-blue-700 text-slate-900 dark:text-white text-xs"
                                     />
                                 </div>
 
-                                {/* Program Studi */}
                                 <div>
-                                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                                    <label htmlFor="manual-dept" className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1">
                                         Program Studi
                                     </label>
                                     <input
+                                        id="manual-dept"
                                         type="text"
                                         value={formDepartment}
                                         onChange={(e) => setFormDepartment(e.target.value)}
                                         placeholder="Contoh: Teknik Informatika"
-                                        className="w-full px-3 py-2 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-lg outline-none focus:border-blue-600 text-slate-800 dark:text-slate-200 text-xs"
+                                        className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 rounded-lg focus:border-blue-700 text-slate-900 dark:text-white text-xs"
                                     />
                                 </div>
                             </div>
 
-                            {/* Lokasi Kejadian */}
                             <div>
-                                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
-                                    <MapPin className="w-3.5 h-3.5 text-slate-500" />
-                                    <span>Lokasi Kejadian <span className="text-rose-500">*</span></span>
+                                <label htmlFor="manual-location" className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1 flex items-center gap-1">
+                                    <MapPin className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                                    <span>
+                                        Lokasi Kejadian <span className="text-rose-600">*</span>
+                                    </span>
                                 </label>
                                 <select
+                                    id="manual-location"
                                     value={formLocationOption}
                                     onChange={(e) => setFormLocationOption(e.target.value)}
-                                    className="w-full px-3 py-2 bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg outline-none focus:border-blue-600 text-slate-800 dark:text-slate-200 text-xs"
+                                    className="w-full min-h-[42px] px-3 py-2 bg-white dark:bg-neutral-800 border border-slate-300 dark:border-neutral-700 rounded-lg focus:border-blue-700 text-slate-900 dark:text-white text-xs"
                                 >
                                     {PREDEFINED_LOCATIONS.map((loc) => (
                                         <option key={loc} value={loc}>
@@ -1101,24 +1191,24 @@ export default function ViolationPage() {
                                         value={formCustomLocation}
                                         onChange={(e) => setFormCustomLocation(e.target.value)}
                                         placeholder="Tuliskan nama area atau lokasi..."
-                                        className="w-full mt-2 px-3 py-2 bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg outline-none focus:border-blue-600 text-slate-800 dark:text-slate-200 text-xs"
+                                        className="w-full min-h-[42px] mt-2 px-3 py-2 bg-white dark:bg-neutral-800 border border-slate-300 dark:border-neutral-700 rounded-lg focus:border-blue-700 text-slate-900 dark:text-white text-xs"
                                     />
                                 )}
                             </div>
 
-                            {/* Foto Bukti Kejadian (Buka Kamera Langsung / Upload - MAKSIMAL 1 GAMBAR) */}
                             <div>
                                 <div className="flex items-center justify-between mb-1">
-                                    <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1">
-                                        <Camera className="w-3.5 h-3.5 text-slate-500" />
-                                        <span>Foto Bukti Kejadian <span className="text-rose-500">*</span></span>
-                                    </label>
-                                    <span className="text-[10px] text-slate-400">
+                                    <span className="text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                                        <Camera className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                                        <span>
+                                            Foto Bukti <span className="text-rose-600">*</span>
+                                        </span>
+                                    </span>
+                                    <span className="text-[11px] text-slate-600 dark:text-slate-300">
                                         Maksimal 1 foto
                                     </span>
                                 </div>
 
-                                {/* Hidden native file input (dengan capture environment untuk kamera bawaan smartphone) */}
                                 <input
                                     ref={fileInputRef}
                                     type="file"
@@ -1128,7 +1218,6 @@ export default function ViolationPage() {
                                     className="hidden"
                                 />
 
-                                {/* KONDISI 1: Kamera Sedang Aktif (Live Feed Video) */}
                                 {isCameraActive ? (
                                     <div className="border border-slate-200 dark:border-neutral-700 rounded-lg p-3 bg-neutral-950 text-center space-y-3">
                                         <div className="relative aspect-video w-full max-h-60 rounded overflow-hidden bg-black flex items-center justify-center">
@@ -1139,105 +1228,95 @@ export default function ViolationPage() {
                                                 muted
                                                 className="w-full h-full object-cover"
                                             />
-                                            {/* Bingkai Bidik */}
-                                            <div className="absolute inset-4 border border-dashed border-white/40 rounded pointer-events-none" />
-                                            <div className="absolute top-2 left-2 bg-rose-600 text-white text-[10px] px-2 py-0.5 rounded font-mono">
-                                                KAMERA AKTIF
-                                            </div>
                                         </div>
 
                                         <div className="flex items-center justify-center gap-2">
                                             <button
                                                 type="button"
                                                 onClick={stopCamera}
-                                                className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-slate-300 text-xs rounded-lg transition-colors"
+                                                className="min-h-[44px] px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-slate-200 text-xs rounded-lg transition-colors"
                                             >
                                                 Tutup Kamera
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={handleCapturePhoto}
-                                                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg inline-flex items-center space-x-1.5 shadow-sm transition-colors active:scale-95"
+                                                className="min-h-[44px] px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-lg inline-flex items-center space-x-1.5"
                                             >
-                                                <Camera className="w-3.5 h-3.5" />
+                                                <Camera className="w-4 h-4" />
                                                 <span>Ambil Foto</span>
                                             </button>
                                         </div>
                                     </div>
                                 ) : formImagePreview ? (
-                                    /* KONDISI 2: 1 Foto Sudah Terpilih / Terambil */
                                     <div className="border border-slate-200 dark:border-neutral-700 rounded-lg p-3 bg-slate-50 dark:bg-neutral-800/40 space-y-2.5">
-                                        <div className="relative max-h-48 rounded overflow-hidden border border-slate-200 dark:border-neutral-700 bg-black/90 flex items-center justify-center">
+                                        <div className="relative max-h-48 rounded overflow-hidden border border-slate-200 dark:border-neutral-700 bg-black flex items-center justify-center">
                                             {/* eslint-disable-next-line @next/next/no-img-element */}
                                             <img
                                                 src={formImagePreview}
                                                 alt="Foto Bukti Terpilih"
                                                 className="max-h-48 w-auto object-contain"
                                             />
-                                            <div className="absolute top-2 right-2 bg-emerald-600 text-white text-[10px] px-2 py-0.5 rounded font-medium shadow">
-                                                1 Foto Bukti Terpasang
-                                            </div>
                                         </div>
 
-                                        <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 border-t border-slate-200/60 dark:border-neutral-700/60">
-                                            <span className="truncate max-w-[200px] font-mono text-[10px]">
+                                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300 pt-1">
+                                            <span className="truncate max-w-[180px] font-mono text-[11px]">
                                                 {formImageFile?.name || "bukti_foto.jpg"}
                                             </span>
-                                            <div className="flex items-center space-x-2">
+                                            <div className="flex items-center space-x-3">
                                                 <button
                                                     type="button"
                                                     onClick={startCamera}
-                                                    className="inline-flex items-center space-x-1 text-blue-600 hover:text-blue-700 dark:text-blue-400 font-medium"
+                                                    className="min-h-[36px] inline-flex items-center space-x-1 text-blue-700 dark:text-blue-400 font-semibold"
                                                 >
-                                                    <RefreshCw className="w-3 h-3" />
+                                                    <RefreshCw className="w-3.5 h-3.5" />
                                                     <span>Ambil Ulang</span>
                                                 </button>
                                                 <button
                                                     type="button"
                                                     onClick={handleRemovePhoto}
-                                                    className="inline-flex items-center space-x-1 text-rose-600 hover:text-rose-700 dark:text-rose-400 font-medium ml-2"
+                                                    className="min-h-[36px] inline-flex items-center space-x-1 text-rose-700 dark:text-rose-400 font-semibold"
                                                 >
-                                                    <Trash2 className="w-3 h-3" />
+                                                    <Trash2 className="w-3.5 h-3.5" />
                                                     <span>Hapus</span>
                                                 </button>
                                             </div>
                                         </div>
                                     </div>
                                 ) : (
-                                    /* KONDISI 3: Belum Ada Foto (Pilihan Buka Kamera atau Pilih File) */
-                                    <div className="border-2 border-dashed border-slate-200 dark:border-neutral-700 rounded-lg p-4 text-center bg-slate-50 dark:bg-neutral-800/40 space-y-3">
-                                        <div className="flex flex-col items-center justify-center text-slate-400">
-                                            <Camera className="w-8 h-8 text-slate-400 mb-1" />
-                                            <p className="text-xs text-slate-700 dark:text-slate-300 font-medium">
-                                                Ambil foto langsung atau unggah 1 gambar bukti
+                                    <div className="border-2 border-dashed border-slate-300 dark:border-neutral-700 rounded-lg p-4 text-center bg-slate-50 dark:bg-neutral-800/40 space-y-3">
+                                        <div className="flex flex-col items-center justify-center">
+                                            <Camera className="w-8 h-8 text-slate-600 dark:text-slate-300 mb-1" />
+                                            <p className="text-xs text-slate-800 dark:text-slate-200 font-medium">
+                                                Ambil foto langsung atau pilih gambar
                                             </p>
-                                            <p className="text-[10px] text-slate-400 mt-0.5">
-                                                Format JPG/PNG (maksimal 1 foto untuk efisiensi penyimpanan & surat peringatan)
+                                            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                                                Format JPG atau PNG
                                             </p>
                                         </div>
 
                                         {cameraError && (
-                                            <div className="flex items-center justify-center space-x-1.5 text-[11px] text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 p-2 rounded">
-                                                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                            <div className="flex items-center justify-center space-x-1.5 text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 p-2 rounded">
+                                                <AlertCircle className="w-4 h-4 shrink-0" />
                                                 <span>{cameraError}</span>
                                             </div>
                                         )}
 
-                                        <div className="flex items-center justify-center gap-2 pt-1">
+                                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2 pt-1">
                                             <button
                                                 type="button"
                                                 onClick={startCamera}
-                                                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold inline-flex items-center space-x-1.5 transition-colors shadow-2xs"
+                                                className="min-h-[44px] px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-semibold inline-flex items-center justify-center space-x-1.5 transition-colors"
                                             >
-                                                <Camera className="w-3.5 h-3.5" />
+                                                <Camera className="w-4 h-4" />
                                                 <span>Buka Kamera</span>
                                             </button>
                                             <button
                                                 type="button"
                                                 onClick={() => fileInputRef.current?.click()}
-                                                className="px-3.5 py-1.5 bg-slate-200 hover:bg-slate-300 dark:bg-neutral-700 dark:hover:bg-neutral-600 text-slate-800 dark:text-slate-200 rounded-lg text-xs font-semibold inline-flex items-center space-x-1.5 transition-colors"
+                                                className="min-h-[44px] px-4 py-2 bg-slate-200 hover:bg-slate-300 dark:bg-neutral-700 dark:hover:bg-neutral-600 text-slate-900 dark:text-slate-100 rounded-lg text-xs font-semibold inline-flex items-center justify-center space-x-1.5 transition-colors"
                                             >
-                                                <UploadCloud className="w-3.5 h-3.5" />
+                                                <UploadCloud className="w-4 h-4" />
                                                 <span>Pilih File</span>
                                             </button>
                                         </div>
@@ -1245,45 +1324,44 @@ export default function ViolationPage() {
                                 )}
                             </div>
 
-                            {/* Catatan */}
                             <div>
-                                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1 flex items-center gap-1">
-                                    <FileText className="w-3.5 h-3.5 text-slate-500" />
-                                    <span>Keterangan Kejadian</span>
+                                <label htmlFor="manual-notes" className="block text-xs font-medium text-slate-700 dark:text-slate-200 mb-1 flex items-center gap-1">
+                                    <FileText className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
+                                    <span>Keterangan</span>
                                 </label>
                                 <textarea
+                                    id="manual-notes"
                                     rows={2}
                                     value={formNotes}
                                     onChange={(e) => setFormNotes(e.target.value)}
-                                    placeholder="Keterangan singkat temuan di lokasi..."
-                                    className="w-full px-3 py-2 bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 rounded-lg outline-none focus:border-blue-600 text-slate-800 dark:text-slate-200 text-xs resize-none"
+                                    placeholder="Keterangan singkat temuan..."
+                                    className="w-full px-3 py-2 bg-white dark:bg-neutral-800 border border-slate-300 dark:border-neutral-700 rounded-lg focus:border-blue-700 text-slate-900 dark:text-white text-xs resize-none"
                                 />
                             </div>
 
-                            {/* Action Buttons */}
-                            <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100 dark:border-neutral-800">
+                            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-neutral-800">
                                 <button
                                     type="button"
                                     disabled={isSubmitting}
                                     onClick={handleCloseModal}
-                                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-slate-700 dark:text-slate-300 rounded-lg font-medium text-xs transition-colors"
+                                    className="min-h-[44px] px-4 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-slate-800 dark:text-slate-200 rounded-lg font-medium text-xs transition-colors"
                                 >
                                     Batal
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={isSubmitting}
-                                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold text-xs transition-colors inline-flex items-center space-x-1.5 shadow-2xs disabled:opacity-50"
+                                    className="min-h-[44px] px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold text-xs transition-colors inline-flex items-center justify-center space-x-1.5 disabled:opacity-50"
                                 >
                                     {isSubmitting ? (
                                         <>
-                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                            <Loader2 className="w-4 h-4 animate-spin" />
                                             <span>{uploadProgressText || "Menyimpan..."}</span>
                                         </>
                                     ) : (
                                         <>
-                                            <Check className="w-3.5 h-3.5" />
-                                            <span>Simpan Pelanggaran</span>
+                                            <Check className="w-4 h-4" />
+                                            <span>Simpan Laporan</span>
                                         </>
                                     )}
                                 </button>
