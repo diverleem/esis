@@ -82,7 +82,7 @@ const PREDEFINED_LOCATIONS = [
     "Lab Multimedia 2 (Lt. 6)",
     "Lorong Lantai 5",
     "Lorong Lantai 6",
-    "Balkon Lantai 5",
+    "Lobby Lantai 5",
     "Lobby Lantai 6",
     "Lainnya (Tulis Manual)",
 ];
