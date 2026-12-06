@@ -11,7 +11,7 @@ frontend/.next/
 **/.turbo/
 
 # files or folders that shouldnt push to github
-./reference
+reference
 ./mediamtx
 .env*
 *.env*
