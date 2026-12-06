@@ -58,7 +58,8 @@ export default function LoginPage() {
                         Pengawasan Kawasan Tanpa Rokok Laboratorium Kampus
                     </h1>
                     <p className="text-sm text-slate-300 leading-relaxed">
-                        Pemantauan kamera CCTV laboratorium, verifikasi laporan pelanggaran, dan penerbitan surat peringatan dalam satu panel admin.
+                        Pemantauan kamera CCTV laboratorium, verifikasi laporan pelanggaran, dan penerbitan surat peringatan dalam
+                        satu panel admin.
                     </p>
                 </div>
 
@@ -82,9 +83,7 @@ export default function LoginPage() {
                     </div>
 
                     <div>
-                        <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                            Masuk ke Sistem
-                        </h2>
+                        <h2 className="text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">Masuk ke Sistem</h2>
                         <p className="text-slate-600 dark:text-slate-300 mt-1 text-xs sm:text-sm">
                             Masukkan akun petugas atau administrator laboratorium.
                         </p>
@@ -102,7 +101,10 @@ export default function LoginPage() {
 
                     <form onSubmit={handleLogin} className="space-y-4 text-xs sm:text-sm">
                         <div className="space-y-1.5">
-                            <label htmlFor="login-username" className="font-semibold text-slate-800 dark:text-slate-200 block text-xs">
+                            <label
+                                htmlFor="login-username"
+                                className="font-semibold text-slate-800 dark:text-slate-200 block text-xs"
+                            >
                                 Nama Pengguna
                             </label>
                             <div className="relative">
@@ -123,7 +125,10 @@ export default function LoginPage() {
                         </div>
 
                         <div className="space-y-1.5">
-                            <label htmlFor="login-password" className="font-semibold text-slate-800 dark:text-slate-200 block text-xs">
+                            <label
+                                htmlFor="login-password"
+                                className="font-semibold text-slate-800 dark:text-slate-200 block text-xs"
+                            >
                                 Kata Sandi
                             </label>
                             <div className="relative">

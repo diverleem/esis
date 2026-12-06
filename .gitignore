@@ -12,17 +12,10 @@ frontend/.next/
 
 # files or folders that shouldnt push to github
 reference
-./mediamtx
+/anti-slop
+/.agents
 .env*
 *.env*
-supabase_schema.sql
-playlist_duration.txt
-./anti-slop
-supabase_schema
-insert_mahasiswa.sql
-seed_mahasiswa_volunteer.sql
-verify_hls_source.js
-add_hls_source_to_streaming.sql
 
 # AI Server
 AI Server
@@ -33,3 +26,6 @@ AI Server/snapshots/
 __pycache__/
 *.pyc
 *.log
+
+Skripsi ESIS Bab 3.pdf
+Skripsi ESIS Bab 4.pdf

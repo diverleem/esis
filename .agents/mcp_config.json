@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "roboflow": {
-      "type": "http",
-      "url": "https://mcp.roboflow.com/mcp"
-    }
-  }
-}
