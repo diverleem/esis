@@ -169,9 +169,14 @@ export default function ViolationPage() {
                             day: "numeric",
                             month: "short",
                             year: "numeric",
+                            timeZone: "Asia/Jakarta",
                         });
                         const timeStr =
-                            dt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
+                            dt.toLocaleTimeString("id-ID", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                timeZone: "Asia/Jakarta",
+                            }) + " WIB";
 
                         let confLabel = "Deteksi Kamera";
                         if (v.status === "verified_staff") {
@@ -196,7 +201,9 @@ export default function ViolationPage() {
                             notes: v.notes || "-",
                             evidence_image_url: v.evidence_image_url,
                             verifiedBy: v.verified_by || undefined,
-                            verifiedAt: v.verified_at ? new Date(v.verified_at).toLocaleString("id-ID") : undefined,
+                            verifiedAt: v.verified_at
+                                ? new Date(v.verified_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })
+                                : undefined,
                             sp_number: v.sp_number || undefined,
                             sp_file_url: v.sp_file_url || undefined,
                         };

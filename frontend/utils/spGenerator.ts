@@ -29,29 +29,60 @@ export interface SpViolationData {
     face_similarity?: number | null;
     verified_by?: string | null;
     sp_number?: string | null;
+    status?: string | null;
+}
+
+// Helper untuk mengambil komponen tanggal & waktu zona Asia/Jakarta (WIB)
+export function getJakartaDateParts(dateInput: Date | string) {
+    const parsed = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+    const d = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+    }).formatToParts(d);
+
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+        parts.find((p) => p.type === type)?.value || "";
+
+    return {
+        day: Number(get("day")),
+        monthIndex: Number(get("month")) - 1,
+        year: Number(get("year")),
+        hours: get("hour").padStart(2, "0"),
+        minutes: get("minute").padStart(2, "0"),
+        seconds: get("second").padStart(2, "0"),
+    };
+}
+
+export function formatJakartaTime(dateInput: Date | string): string {
+    const { hours, minutes, seconds } = getJakartaDateParts(dateInput);
+    return `${hours}:${minutes}:${seconds}`;
 }
 
 // Format bulan romawi untuk nomor surat
 const ROMAN_MONTHS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 
-// Format tanggal resmi bahasa Indonesia
+// Format tanggal resmi bahasa Indonesia (waktu Jakarta)
 export function formatIndonesianDate(dateInput: Date | string): string {
-    const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
     const months = [
         "Januari", "Februari", "Maret", "April", "Mei", "Juni",
         "Juli", "Agustus", "September", "Oktober", "November", "Desember"
     ];
-    const day = d.getDate();
-    const month = months[d.getMonth()];
-    const year = d.getFullYear();
+    const { day, monthIndex, year } = getJakartaDateParts(dateInput);
+    const month = months[monthIndex] || months[0];
     return `${day} ${month} ${year}`;
 }
 
 // Generate nomor SP otomatis jika belum ada
 export function generateSpNumber(violationId: string, createdAt?: string): string {
-    const date = createdAt ? new Date(createdAt) : new Date();
-    const roman = ROMAN_MONTHS[date.getMonth()] || "XI";
-    const year = date.getFullYear();
+    const { monthIndex, year } = getJakartaDateParts(createdAt || new Date());
+    const roman = ROMAN_MONTHS[monthIndex] || "XI";
     
     // Ambil angka atau 3 digit ID terakhir
     const cleanId = violationId.replace(/\D/g, "");
@@ -269,7 +300,7 @@ export async function generateSpPdf(
         { label: "Nama", value: student.full_name || student.nama_lengkap || "-" },
         { label: "NIM", value: student.student_id || student.nim || "-" },
         { label: "Jurusan", value: student.department || student.jurusan || "Teknik Informatika" },
-        { label: "Fakultas", value: student.faculty || student.fakultas || "Fakultas Sains dan Teknologi" },
+        { label: "Fakultas", value: "Fakultas Sains dan Teknologi" },
         { label: "Tahun Masuk", value: student.entry_year ? String(student.entry_year) : (student.tahun_masuk ? String(student.tahun_masuk) : "-") },
         { label: "Email", value: student.email || "-" },
     ];
@@ -384,8 +415,11 @@ export async function generateSpPdf(
     y2 -= 13;
     page2.drawText(`Lokasi            : ${violation.location} (${violation.location_group || "Gedung PLT"})`, { x: MARGIN_LEFT, y: y2, size: 9.5, font: timesRoman, color: colorBlack });
     y2 -= 13;
-    page2.drawText(`Waktu             : ${formatIndonesianDate(violation.created_at || new Date())}`, { x: MARGIN_LEFT, y: y2, size: 9.5, font: timesRoman, color: colorBlack });
-    if (violation.confidence_smoking != null) {
+    page2.drawText(`Waktu             : ${formatIndonesianDate(violation.created_at || new Date())} ${formatJakartaTime(violation.created_at || new Date())} WIB`, { x: MARGIN_LEFT, y: y2, size: 9.5, font: timesRoman, color: colorBlack });
+    if (violation.status === "verified_staff") {
+        y2 -= 13;
+        page2.drawText("Keyakinan AI : 100% (Temuan Lapangan)", { x: MARGIN_LEFT, y: y2, size: 9.5, font: timesRoman, color: colorBlack });
+    } else if (violation.confidence_smoking != null) {
         y2 -= 13;
         const confPercent = Math.round(violation.confidence_smoking * 100);
         page2.drawText(`Keyakinan AI : ${confPercent}% (Deteksi Rokok)`, { x: MARGIN_LEFT, y: y2, size: 9.5, font: timesRoman, color: colorBlack });

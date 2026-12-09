@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import fsSync from "fs";
 import path from "path";
-import { formatIndonesianDate, generateSpNumber, SpStudentData, SpViolationData } from "./spGenerator";
+import { formatIndonesianDate, formatJakartaTime, generateSpNumber, SpStudentData, SpViolationData } from "./spGenerator";
 
 function escapeHtml(str: string): string {
     return str
@@ -53,27 +53,27 @@ export async function generateHtmlSp(
     const spNumber = violation.sp_number || generateSpNumber(violation.id, violation.created_at);
     const dateObj = violation.created_at ? new Date(violation.created_at) : new Date();
     const formattedDate = formatIndonesianDate(dateObj);
-    
-    // Format jam:menit:detik WIB
-    const hours = String(dateObj.getHours()).padStart(2, "0");
-    const minutes = String(dateObj.getMinutes()).padStart(2, "0");
-    const seconds = String(dateObj.getSeconds()).padStart(2, "0");
-    const formattedTime = `${hours}:${minutes}:${seconds}`;
+
+    // Format jam:menit:detik WIB (Asia/Jakarta)
+    const formattedTime = formatJakartaTime(dateObj);
 
     const fullName = student.full_name || student.nama_lengkap || "Mahasiswa";
     const studentId = student.student_id || student.nim || "-";
     const department = student.department || student.jurusan || "Teknik Informatika";
-    const faculty = student.faculty || student.fakultas || "Fakultas Sains dan Teknologi";
-    const entryYear = String(student.entry_year || student.tahun_masuk || 2021);
-    const email = student.email || "-";
+    const faculty = "Fakultas Sains dan Teknologi";
+    const rawEntryYear = student.entry_year ?? student.tahun_masuk;
+    const entryYear = rawEntryYear != null && String(rawEntryYear).trim() !== "" ? String(rawEntryYear).trim() : "-";
+    const email = student.email && String(student.email).trim() !== "" ? String(student.email).trim() : "-";
     const gender = (student.gender || student.jenis_kelamin || "L").toUpperCase();
     const salutation = gender === "P" ? "Saudari" : "Saudara";
 
     const location = violation.location || "Area Kampus PLT";
-    
+
     // Confidence formatting
-    let confidenceText = "92.5%";
-    if (typeof violation.confidence_smoking === "number") {
+    let confidenceText = "-";
+    if (violation.status === "verified_staff") {
+        confidenceText = "100% (Temuan Lapangan)";
+    } else if (typeof violation.confidence_smoking === "number") {
         const confVal = violation.confidence_smoking > 1 ? violation.confidence_smoking : violation.confidence_smoking * 100;
         confidenceText = `${confVal.toFixed(1)}%`;
     }

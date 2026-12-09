@@ -210,6 +210,7 @@ export async function POST(request: NextRequest) {
                 const activeTime = new Date(active.created_at).toLocaleTimeString("id-ID", {
                     hour: "2-digit",
                     minute: "2-digit",
+                    timeZone: "Asia/Jakarta",
                 });
                 return NextResponse.json(
                     {
